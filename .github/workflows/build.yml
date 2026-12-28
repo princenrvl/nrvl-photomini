@@ -16,7 +16,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
-      - run: npm ci - run: npm audit
+      - run: npm ci
+      - run: npm audit
       - run: npm test
       - uses: actions/cache@v4
         with: { path: models, key: "models-${{ hashFiles('scripts/models.json') }}" }

@@ -1,12 +1,34 @@
-<img src="build/icon.svg" width="96" alt="">
+<p align="center">
+  <img src="build/icon.svg" width="128" alt="PhotoMini icon">
+</p>
 
-# PhotoMini
+<h1 align="center">PhotoMini</h1>
 
-Point at something in a photo and it is masked. Then change its light and colour, blend in a second photo, or cut it out. PhotoMini is a free, open source desktop app for Mac and Windows. Everything runs on your computer.
+<p align="center">
+  <b>Point at something in a photo and it is masked.</b><br>
+  Then change its light and colour, blend in a second photo, or cut it out.<br>
+  A free, open source desktop app for Mac and Windows. Everything runs on your computer.
+</p>
 
-An NRVL Product. Created by NRVL at NRVL Labs.
+<p align="center">
+  <a href="https://github.com/princenrvl/nrvl-photomini/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/princenrvl/nrvl-photomini?label=download&color=e8483a"></a>
+  <img alt="macOS 13 or newer" src="https://img.shields.io/badge/macOS-13%2B-111111">
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-111111">
+  <img alt="Apple silicon and Intel" src="https://img.shields.io/badge/Mac-Apple%20silicon%20%2B%20Intel-111111">
+  <img alt="Windows x64 and ARM" src="https://img.shields.io/badge/PC-x64%20%2B%20ARM-111111">
+</p>
+<p align="center">
+  <a href="https://github.com/princenrvl/nrvl-photomini/actions/workflows/build.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/princenrvl/nrvl-photomini/build.yml?branch=main&label=build"></a>
+  <img alt="Photos up to 8K" src="https://img.shields.io/badge/photos-up%20to%208K-111111">
+  <img alt="Photos stay on your computer" src="https://img.shields.io/badge/privacy-photos%20stay%20local-111111">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-e8483a"></a>
+</p>
 
-![A cat masked in the Darkroom theme](docs/mask.jpg)
+<p align="center"><sub>An NRVL Product. Created by NRVL at NRVL Labs.</sub></p>
+
+<p align="center">
+  <img src="docs/mask.jpg" alt="A cat masked in the Darkroom theme">
+</p>
 
 | Double exposure | Light rays |
 | --- | --- |

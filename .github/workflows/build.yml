@@ -1,0 +1,50 @@
+name: Build
+on:
+  push: { branches: [main], tags: ['v*'] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, binary: dist/mac-arm64/PhotoMini.app/Contents/MacOS/PhotoMini }
+          - { os: windows-latest, binary: dist/win-unpacked/PhotoMini.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - uses: actions/cache@v4
+        with: { path: models, key: "models-${{ hashFiles('scripts/models.json') }}" }
+      - run: npm run models
+      - run: npm run dist
+      - run: node test/smoke.mjs ${{ matrix.binary }} --device cpu --shots shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ matrix.os }}", path: shots }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          compression-level: 0
+          path: |
+            dist/PhotoMini-*
+            dist/latest*.yml
+  # A v* tag becomes a draft release with its changelog section as notes. Publishing it is a human decision.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: app
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ github.ref_name }}" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { pattern: installers-*, path: files, merge-multiple: true }
+      - run: |
+          awk -v v="${TAG#v}" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$TAG" files/* --draft --title "PhotoMini ${TAG#v}" --notes-file notes.md

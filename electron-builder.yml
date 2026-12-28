@@ -1,0 +1,28 @@
+appId: com.nrvllabs.photomini
+productName: PhotoMini
+copyright: An NRVL Product. Created by NRVL at NRVL Labs.
+directories: { output: dist, buildResources: build }
+files:
+  - src/**
+  - build/icon.svg
+  - models/**
+  - THIRD_PARTY.md
+  - '!node_modules/onnxruntime-web/{lib,types,docs}/**'
+  - '!node_modules/onnxruntime-web/dist/*'
+  - node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs
+  - node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.{mjs,wasm}
+  - '!node_modules/@fontsource-variable/**'
+  - node_modules/@fontsource-variable/archivo/LICENSE
+  - node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2
+artifactName: PhotoMini-${version}-${os}-${arch}.${ext}
+mac:
+  category: public.app-category.photography
+  icon: build/icon.icns
+  identity: '-' # ad-hoc: runs on Apple silicon, but Gatekeeper asks once
+  hardenedRuntime: false
+  target: [{ target: dmg, arch: [arm64, x64] }, { target: zip, arch: [arm64, x64] }]
+win:
+  icon: build/icon.ico
+  target: [{ target: nsis, arch: [x64, arm64] }]
+nsis: { oneClick: true, perMachine: false }
+publish: { provider: github, owner: princenrvl, repo: nrvl-photomini, releaseType: draft }

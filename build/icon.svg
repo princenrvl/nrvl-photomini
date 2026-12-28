@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <clipPath id="photo"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+    <!-- Ruby masking film with the peak cut out of it and one corner lifted. -->
+    <mask id="film"><rect width="1024" height="1024" fill="#fff"/><path d="M212 924 470 392q42-66 84 0L812 924Z" fill="#000"/><path d="M924 610V924H640Z" fill="#000"/></mask>
+  </defs>
+  <g clip-path="url(#photo)">
+    <rect width="1024" height="1024" fill="#f6c79d"/>
+    <circle cx="700" cy="300" r="92" fill="#fff4d8"/>
+    <path d="M0 924 300 560 520 780 760 540 1024 800V1024H0Z" fill="#7d9aa0"/>
+    <path d="M212 924 470 392q42-66 84 0L812 924Z" fill="#1f4e5f"/>
+    <path d="M470 392q42-66 84 0L632 552 566 520 512 582 452 522 394 548Z" fill="#fff8ec"/>
+    <rect width="1024" height="1024" fill="#d81828" fill-opacity=".86" mask="url(#film)"/>
+    <path d="M924 610 640 924C660 800 640 720 600 660 720 690 830 680 924 610Z" fill="#ff8d86"/>
+  </g>
+</svg>

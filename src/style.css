@@ -30,6 +30,7 @@ header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center
 header button { -webkit-app-region: no-drag; }
 .mac header { padding-left: 86px; }
 .windows header { padding-right: 150px; }
+@media (max-width: 960px) { header { gap: 6px; } header button { padding-inline: 5px; } header .seg, .actions { gap: 0; } #update span { display: none; } }
 h1 { font-size: 14px; font-weight: 750; font-stretch: 118%; white-space: nowrap; }
 h1 span { font-weight: 450; font-stretch: 100%; color: var(--muted); margin-left: 4px; }
 #modes { grid-column: 2; }

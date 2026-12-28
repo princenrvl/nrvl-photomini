@@ -1885,7 +1885,8 @@ desktop.onOpen(({ name, bytes }) => openFile(new File([bytes], name)));
 // ---------- Updates ----------
 desktop.onMenu(name => COMMANDS[name]?.());
 desktop.onUpdate(({ version, notes }) => {
-  $('#update').textContent = `Update to ${version}`;
+  $('#update').innerHTML = 'Update<span></span>';
+  $('#update span').textContent = ` to ${version}`;
   $('#update').hidden = false;
   $('#news-title').textContent = `What’s new in ${version}`;
   // Notes come from the internet: read their text, never insert their HTML.

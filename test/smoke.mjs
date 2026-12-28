@@ -122,6 +122,15 @@ run(async () => {
       }
       await press('[data-mode=mask]'); if (w === 820) await shot('7-small');
     }
+    // The title bar at its fullest: each system's window buttons, with an update waiting.
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 820, height: 560, deviceScaleFactor: 1, mobile: false });
+    const was = await js(`(() => { const u = document.querySelector('#update'), was = [document.body.classList.contains('mac'), u.innerHTML, u.hidden]; u.hidden = false; u.innerHTML = 'Update<span> to 0.1.10</span>'; document.querySelector('#export').textContent = 'Export cutout'; return was; })()`);
+    for (const system of ['mac', 'windows']) {
+      const over = await js(`(() => { document.body.classList.toggle('mac', ${system === 'mac'}); document.body.classList.toggle('windows', ${system === 'windows'}); const h = document.querySelector('header'); return Math.max(h.scrollWidth, document.querySelector('#edit').getBoundingClientRect().right, ...[...h.querySelectorAll('button')].map(b => b.getBoundingClientRect().right + parseFloat(getComputedStyle(h).paddingRight) - 1)) - innerWidth; })()`);
+      if (system === 'windows') await shot('8-windows-bar');
+      assert.ok(over <= 0, `${system} title bar is ${over} px too wide`);
+    }
+    await js(`(([mac, text, hidden]) => { document.body.classList.toggle('mac', mac); document.body.classList.toggle('windows', !mac); const u = document.querySelector('#update'); u.innerHTML = text; u.hidden = hidden; })(${JSON.stringify(was)})`);
     await cdp('Emulation.clearDeviceMetricsOverride');
     for (const t of ['lightbox', 'cyanotype', 'amberlith', 'silver', 'darkroom']) { await press(`#themes [data-value=${t}]`); await sleep(120); await shot(`theme-${t}`); }
   });

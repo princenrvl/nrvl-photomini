@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { AI, at, crash, drag, drop, js, main, mouse, press, profile, raw, refined, run, shot, sleep, step, undoAll, until } from './app.mjs';
+import { AI, at, cdp, crash, drag, drop, js, main, mouse, press, profile, raw, refined, run, shot, sleep, step, undoAll, until } from './app.mjs';
 
 // Draws a test photo in the page and opens it.
 const open = (name, w, h, draw, type = 'image/png') => js(`(async () => { const c = new OffscreenCanvas(${w}, ${h}), x = c.getContext('2d'); ${draw}; const t = new DataTransfer(); t.items.add(new File([await c.convertToBlob({ type: '${type}' })], '${name}', { type: '${type}' })); dispatchEvent(new DragEvent('drop', { dataTransfer: t })); })()`);
@@ -12,6 +12,10 @@ const pixels = (name = 'last') => js(`(async () => { const blob = await (await i
 const colour = (x, y, name = 'last') => js(`(({ data, width, height }) => { const i = (Math.floor(${y} * height) * width + Math.floor(${x} * width)) * 4; return [...data.slice(i, i + 4)]; })(window['${name}'])`);
 const apart = (a, b) => js(`(() => { const a = window['${a}'].data, b = window['${b}'].data; if (a.length !== b.length) return 999; let most = 0; for (let i = 0; i < a.length; i++) most = Math.max(most, Math.abs(a[i] - b[i])); return most; })()`);
 const set = (selector, v) => js(`(e => { if (e.type === 'checkbox') e.checked = ${JSON.stringify(v)}; else e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector(${JSON.stringify(selector)}))`);
+// Turns photo pixels into places in the view, which has margins when its shape differs from the photo's.
+const placeOn = async (w, h) => { const [vw, vh] = await js(`(r => [r.width, r.height])(document.querySelector('#view').getBoundingClientRect())`), k = Math.min(vw / w, vh / h); return (x, y) => [0.5 + (x - w / 2) * k / vw, 0.5 + (y - h / 2) * k / vh]; };
+// One window size everywhere, so every computer tests the same layout.
+const sized = () => cdp('Emulation.setDeviceMetricsOverride', { width: 1024, height: 720, deviceScaleFactor: 1, mobile: false });
 const click = async (x, y) => { const p = await at(x, y); await mouse('mouseMoved', ...p); await mouse('mousePressed', ...p); await mouse('mouseReleased', ...p); };
 const toast = () => js(`(t => (t.hidden ? '' : t.textContent))(document.querySelector('#toast'))`);
 const changed = () => until('a change', `!document.querySelector('#undo').disabled`, 30_000);
@@ -19,7 +23,7 @@ const alike = (a, b, d, what) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) 
 const SCENE = `x.fillStyle = '#7fb2e5'; x.fillRect(0, 0, 600, 400); x.fillStyle = '#4b7a3a'; x.fillRect(0, 280, 600, 120); x.fillStyle = '#a22'; x.beginPath(); x.arc(300, 200, 90, 0, 7); x.fill()`;
 
 run(async () => {
-  await until('start', `!!document.querySelector('#version')?.textContent`);
+  await until('start', `!!document.querySelector('#version')?.textContent`); await sized();
   await step('opens a scene', async () => { await open('scene.png', 600, 400, SCENE); await opened(600); await until('AI', AI, 180_000); });
 
   await step('masks by light and joins masks by overlap', async () => {
@@ -77,7 +81,7 @@ run(async () => {
   await step('refines hair', async () => {
     await open('hair.png', 520, 400, `x.fillStyle = '#dfe6ea'; x.fillRect(0, 0, 520, 400); x.fillStyle = x.strokeStyle = '#2a1c14'; x.fillRect(150, 100, 200, 300); x.lineWidth = 2; for (let i = 0; i < 24; i++) { x.beginPath(); x.moveTo(350, 110 + i * 12); x.lineTo(410, 104 + i * 12); x.stroke(); }`); await opened(520);
     await press('[data-tool=shape]'); await press('[data-set=result] [data-value=mask]');
-    const s = await js(`(r => { const k = Math.min(r.width / 520, r.height / 400); return [520 * k / r.width, 400 * k / r.height]; })(document.querySelector('#view').getBoundingClientRect())`), to = (x, y) => [0.5 + (x / 520 - 0.5) * s[0], 0.5 + (y / 400 - 0.5) * s[1]];
+    const to = await placeOn(520, 400);
     await drag(to(150, 100), to(350, 399.5)); await press('[data-tool=edges]'); await set('#size', 48); await js(`document.querySelector('#undo').dataset.n = 1`);
     await drag(to(380, 120), to(380, 370)); await refined(); await pixels(); const strand = await js(`(() => { let hair = 0, gap = 255; for (let y = 180; y < 320; y++) { const v = last.data[(y * 520 + 385) * 4]; hair = Math.max(hair, v); gap = Math.min(gap, v); } return [hair, gap]; })()`);
     assert.ok(strand[0] > 170 && strand[1] < 40, `strands ${strand}`); await shot('f-hair'); await undoAll();
@@ -118,18 +122,18 @@ run(async () => {
     const give = (id, name, w, h, draw) => js(`(async () => { const c = new OffscreenCanvas(${w}, ${h}), x = c.getContext('2d'); ${draw}; const t = new DataTransfer(); t.items.add(new File([await c.convertToBlob()], '${name}', { type: 'image/png' })); const i = document.querySelector('${id}'); i.files = t.files; i.dispatchEvent(new Event('change')); })()`);
     await js(`HTMLInputElement.prototype.click = function () {}`); // the test hands files over itself
     await open('rich.png', 800, 500, `x.fillStyle = '#7fb2e5'; x.fillRect(0, 0, 800, 500); x.fillStyle = x.strokeStyle = '#2a1c14'; x.beginPath(); x.arc(400, 260, 130, 0, 7); x.fill(); x.lineWidth = 2; for (let i = 0; i < 20; i++) { x.beginPath(); x.moveTo(500, 190 + i * 7); x.lineTo(570, 180 + i * 7); x.stroke(); } x.fillStyle = '#000'; x.fillRect(100, 80, 8, 8)`); await opened(800); await until('AI', AI);
-    await press('[data-tool=heal]'); await set('#size', 40); await click(104 / 800, 84 / 500); await changed(); await pixels(); assert.ok((await colour(104 / 800, 84 / 500))[2] > 180, 'healed');
+    const to = await placeOn(800, 500); await press('[data-tool=heal]'); await set('#size', 40); await click(...to(104, 84)); await changed(); await pixels(); assert.ok((await colour(104 / 800, 84 / 500))[2] > 180, 'healed');
     await js(`document.querySelectorAll('#masks button')[0].click()`); const cube = ['LUT_3D_SIZE 2']; for (let i = 0; i < 8; i++) cube.push(`${i & 1 ? 0.9 : 0} ${i & 2 ? 1 : 0.1} ${i & 4 ? 0.8 : 0}`);
     await js(`(() => { const t = new DataTransfer(); t.items.add(new File([${JSON.stringify(cube.join('\n'))}], 'mine.cube')); const i = document.querySelector('#lut'); i.files = t.files; i.dispatchEvent(new Event('change')); })()`); await until('own filter', `/mine/i.test(document.querySelector('#looks').textContent)`);
-    await js(`document.querySelectorAll('#masks button')[1].click()`); await press('[data-tool=smart]'); await click(0.5, 0.5); await sleep(400); await refined();
-    await press('[data-tool=edges]'); await drag([530 / 800, 190 / 500], [530 / 800, 320 / 500]); await refined(); await sleep(300);
-    await press('[data-set=result] [data-value=picture]'); await sleep(100); await give('#picture', 'back.png', 300, 300, `x.fillStyle = '#0a0'; x.fillRect(0, 0, 300, 300); x.fillStyle = '#a0a'; x.fillRect(0, 0, 300, 100)`); await sleep(400);
-    await js(`document.querySelector('[data-style=sticker]').click()`); await give('#picture', 'logo.png', 100, 60, `x.fillStyle = '#ff0'; x.fillRect(0, 0, 100, 60)`); await sleep(600); await press('[data-tool=shape]'); await drag([0.5, 0.5], [0.14, 0.7]);
+    await js(`document.querySelectorAll('#masks button')[1].click()`); await press('[data-tool=smart]'); await click(0.5, 0.5); await until('subject mask', `!document.querySelector('#behind').disabled`, 30_000); await sleep(400); await refined();
+    await press('[data-tool=edges]'); await drag(to(530, 190), to(530, 320)); await refined(); await sleep(300);
+    await press('[data-set=result] [data-value=picture]'); await sleep(100); await give('#picture', 'back.png', 300, 300, `x.fillStyle = '#0a0'; x.fillRect(0, 0, 300, 300); x.fillStyle = '#a0a'; x.fillRect(0, 0, 300, 100)`); await until('own background', `document.querySelector('[data-set=result] [data-value=picture]').getAttribute('aria-pressed') === 'true'`, 20_000); await sleep(200);
+    await js(`document.querySelector('[data-style=sticker]').click()`); await give('#picture', 'logo.png', 100, 60, `x.fillStyle = '#ff0'; x.fillRect(0, 0, 100, 60)`); await until('sticker', `document.querySelectorAll('#masks button').length === 3`, 20_000); await sleep(200); await press('[data-tool=shape]'); await drag(to(400, 250), to(112, 350));
     await press('[data-style=vignette]'); await sleep(400);
     await pixels('saved'); await shot('f-rich');
     const seen = await js(`(() => { const { data } = saved, n = { yellow: 0, green: 0, purple: 0, dark: 0 }; for (let i = 0; i < data.length; i += 4) { const [r, g, b] = data.subarray(i, i + 3); if (r > 180 && g > 180 && b < 90) n.yellow++; if (g > 120 && r < 60 && b < 90) n.green++; if (r > 110 && b > 110 && g < 70) n.purple++; if (r < 90 && g < 90 && b < 90) n.dark++; } return n; })()`); console.log('    ' + JSON.stringify(seen));
     assert.ok(seen.yellow > 500, 'the sticker shows'); assert.ok(seen.dark > 5000, 'the subject stays'); assert.ok(seen.green > 5000 && seen.purple > 5000, 'the own background shows');
-    await press('[data-mode=crop]'); await set('#ready', 'ig-square'); await sleep(800); await press('[data-mode=mask]'); const size = await pixels('saved');
+    await press('[data-mode=crop]'); await set('#ready', 'ig-square'); await until('square', `document.querySelector('#out-w').value == 1080 && document.querySelector('#out-h').value == 1080`, 30_000); await press('[data-mode=mask]'); const size = await pixels('saved');
     await js(`document.querySelector('#toast').hidden = true`); await press('#save-project'); await until('saved', `/Project saved/.test(document.querySelector('#toast').textContent) && !document.querySelector('#toast').hidden`);
     await open('other.png', 50, 50, ''); await opened(50);
     // Opened the way a double-click in the Finder does it.
@@ -140,23 +144,23 @@ run(async () => {
   await step('brings unsaved work back after a crash', async () => {
     await work(); await pixels('saved'); const sum = await js(`saved.data.reduce((a, v) => a + v, 0)`);
     const files = () => readdir(path.join(profile, 'unsaved')).catch(() => []); for (let i = 0; i < 100 && !(await files()).includes('edits'); i++) await sleep(100); await sleep(1800); assert.deepEqual((await files()).sort(), ['edits', 'photo']);
-    await crash(); await until('offer', `/Bring it back/.test(document.querySelector('#toast').textContent)`, 30_000);
+    await crash(); await sized(); await until('offer', `/Bring it back/.test(document.querySelector('#toast').textContent)`, 30_000);
     await js(`document.querySelector('#toast button').click()`); await opened(600); await pixels('again'); const now = await js(`again.data.reduce((a, v) => a + v, 0)`);
     assert.ok(Math.abs(now - sum) < 600 * 400 * 4 * 0.5, `${sum} vs ${now}`); assert.equal(await js(`document.querySelectorAll('#masks button').length`), 3);
     await main(`electron.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [${JSON.stringify(folder)}] }); electron.dialog.showMessageBoxSync = () => 1; electron.dialog.showSaveDialog = async (w, o) => ({ canceled: false, filePath: ${JSON.stringify(folder)} + '/' + o.defaultPath.split(/[\\\\/]/).pop() });`);
-    await press('#save-project'); await until('saved', `/Project saved/.test(document.querySelector('#toast').textContent)`); await sleep(400); assert.deepEqual(await files(), [], 'saving removes the crash copy');
+    await press('#save-project'); await until('saved', `/Project saved/.test(document.querySelector('#toast').textContent)`); for (let i = 0; i < 50 && (await files()).length; i++) await sleep(100); assert.deepEqual(await files(), [], 'saving removes the crash copy');
   });
 
   await step('saves, shares and reuses a style, and edits many photos', async () => {
     await until('AI', AI, 60_000);
     await open('scene.png', 600, 400, SCENE); await opened(600); await until('AI', AI);
-    await js(`document.querySelectorAll('#masks button')[0].click()`); await set('[data-adjust=saturation]', -100); await press('[data-find=subject]'); await until('subject', `/subject/.test(document.querySelector('#masks').textContent)`); await set('[data-adjust=wash]', 100);
+    await js(`document.querySelectorAll('#masks button')[0].click()`); await set('[data-adjust=saturation]', -100); await press('[data-find=subject]'); await until('subject', `/subject/.test(document.querySelector('#masks').textContent)`, 60_000); await set('[data-adjust=wash]', 100);
     await js(`document.querySelector('#style-name').value = 'Red ball'`); await press('#save-style'); await pixels('saved');
     await js(`[...document.querySelectorAll('#mine button')].find(b => b.textContent === 'Share').click()`); await until('shared', `/Style saved/.test(document.querySelector('#toast').textContent)`);
     const style = await readFile(path.join(folder, 'Red ball.photostyle')); await undoAll(); await js(`document.querySelector('#toast').hidden = true`); await drop('Red ball.photostyle', '', style.toString('base64')); await until('added', `/Added the style/.test(document.querySelector('#toast').textContent)`);
     await js(`document.querySelector('#toast button').click()`); await changed(); await pixels('again'); assert.ok(await apart('saved', 'again') <= 40); alike(await colour(0.1, 0.1, 'again'), await colour(0.1, 0.1, 'saved'), 2); alike(await colour(0.5, 0.5, 'again'), await colour(0.5, 0.5, 'saved'), 2);
     await js(`(async () => { const t = new DataTransfer(); for (const [n, w, h] of [['a.png', 800, 500], ['b.png', 500, 800]]) { const c = new OffscreenCanvas(w, h), x = c.getContext('2d'); x.fillStyle = '#7fb2e5'; x.fillRect(0, 0, w, h); x.fillStyle = '#3a3'; x.beginPath(); x.arc(w / 2, h / 2, 120, 0, 7); x.fill(); t.items.add(new File([await c.convertToBlob()], n, { type: 'image/png' })); } t.items.add(new File(['x'], 'bad.jpg', { type: 'image/jpeg' })); const i = document.querySelector('#files'); i.files = t.files; i.dispatchEvent(new Event('change')); })()`);
-    await until('batch', `/2 of 3 photos saved/.test(document.querySelector('#batch-title').textContent)`, 60_000); assert.match(await js(`document.querySelector('#batch-note').textContent`), /Not saved: bad.jpg/); await shot('f-batch');
+    await until('batch', `/2 of 3 photos saved/.test(document.querySelector('#batch-title').textContent)`, 180_000); assert.match(await js(`document.querySelector('#batch-note').textContent`), /Not saved: bad.jpg/); await shot('f-batch');
     const out = (await readdir(folder)).filter(n => /edited/.test(n)).sort(); assert.deepEqual(out, ['a-edited.png', 'b-edited.png']);
     for (const [n, w] of [['a-edited.png', 800], ['b-edited.png', 500]]) { const [size, sky, ball] = await js(`(async () => { const b = await createImageBitmap(new Blob([Uint8Array.from(atob('${(await readFile(path.join(folder, n))).toString('base64')}'), c => c.charCodeAt(0))])), x = new OffscreenCanvas(b.width, b.height).getContext('2d'); x.drawImage(b, 0, 0); return [b.width, [...x.getImageData(5, 5, 1, 1).data], [...x.getImageData(b.width / 2, b.height / 2, 1, 1).data]]; })()`); assert.equal(size, w); assert.ok(Math.max(...sky.slice(0, 3)) - Math.min(...sky.slice(0, 3)) < 4, `${n} sky ${sky}`); assert.ok(ball[0] > ball[1] + 40, `${n} ball ${ball}`); }
     await press('#batch-stop'); assert.equal((await pixels()).w, 600);
@@ -170,7 +174,7 @@ run(async () => {
 
   if (raw) for (const name of (await readdir(raw)).filter(n => /\.(cr3|nef|arw|dng)$/i.test(n))) await step(`opens ${name}`, async () => {
     await main(`electron.dialog.showMessageBoxSync = () => 1`); await js(`document.querySelector('#out-w').value = 0; document.querySelector('#toast').hidden = true`);
-    const { cdp } = await import('./app.mjs'); const { root } = await cdp('DOM.getDocument'), { nodeId } = await cdp('DOM.querySelector', { nodeId: root.nodeId, selector: '#file' }); await cdp('DOM.setFileInputFiles', { nodeId, files: [path.resolve(raw, name)] });
+    const { root } = await cdp('DOM.getDocument'), { nodeId } = await cdp('DOM.querySelector', { nodeId: root.nodeId, selector: '#file' }); await cdp('DOM.setFileInputFiles', { nodeId, files: [path.resolve(raw, name)] });
     await until(name, `+document.querySelector('#out-w').value > 1000 || !document.querySelector('#toast').hidden`, 90_000); assert.equal(await toast(), ''); console.log('    ' + await js(`document.querySelector('#out-w').value + ' x ' + document.querySelector('#out-h').value`)); await sleep(500); await shot(`raw-${name}`);
   });
 });

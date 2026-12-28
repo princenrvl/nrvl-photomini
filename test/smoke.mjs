@@ -1,64 +1,8 @@
-// Drives the real app with real mouse input over the DevTools protocol.
-// Usage: node test/smoke.mjs [path to packaged binary] [--shots folder] [--device cpu]
-import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+// Masks, edits, sizes and speed. The other half is in features.mjs.
 import assert from 'node:assert/strict';
+import { AI, at, cdp, device, drag, drop, fixture, js, mouse, output, press, refined, run, shot, sleep, step, undoAll, until } from './app.mjs';
 
-const args = process.argv.slice(2), flag = name => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
-const shots = flag('--shots'), device = flag('--device'), root = path.join(import.meta.dirname, '..');
-const profile = await mkdtemp(path.join(tmpdir(), 'photomini-smoke-'));
-const packaged = args[0], port = 9333;
-const app = spawn(packaged ?? createRequire(import.meta.url)('electron'), [...(packaged ? [] : [root]), `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'], { stdio: 'ignore' });
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const deadline = setTimeout(() => { console.error('Smoke test ran out of time'); app.kill('SIGKILL'); process.exit(1); }, 400_000);
-
-let target;
-for (let i = 0; !target && i < 100; i++) { await sleep(200); target = await fetch(`http://127.0.0.1:${port}/json`).then(r => r.json()).then(l => l.find(t => t.url.startsWith('app://')), () => null); }
-const ws = new WebSocket(target.webSocketDebuggerUrl), pending = new Map(), problems = [];
-await new Promise(r => { ws.onopen = r; });
-let id = 0;
-const cdp = (method, params = {}) => new Promise((ok, no) => { pending.set(++id, { ok, no }); ws.send(JSON.stringify({ id, method, params })); });
-ws.onmessage = ({ data }) => {
-  const m = JSON.parse(data), p = pending.get(m.id);
-  if (p) { pending.delete(m.id); if (m.error) p.no(new Error(m.error.message)); else p.ok(m.result); }
-  if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
-};
-await cdp('Runtime.enable');
-const js = async expression => {
-  const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
-  return r.result.value;
-};
-const until = async (what, expression, ms = 60_000) => { const end = Date.now() + ms; while (!(await js(expression))) { if (Date.now() > end) throw new Error(`Timed out: ${what}`); await sleep(50); } };
-const shot = async name => { if (shots) { await mkdir(shots, { recursive: true }); await writeFile(path.join(shots, `${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64')); } };
-const mouse = (type, x, y, extra = {}) => cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !extra.buttons ? 'none' : 'left', clickCount: 1, ...extra });
-// Screen position of a point given as fractions of the stage.
-const at = async (fx, fy) => { const r = await js(`(r => [r.x, r.y, r.width, r.height])(document.querySelector('#view').getBoundingClientRect())`); return [r[0] + r[2] * fx, r[1] + r[3] * fy]; };
-const drag = async (a, b) => { const [x0, y0] = await at(...a), [x1, y1] = await at(...b); await mouse('mouseMoved', x0, y0); await mouse('mousePressed', x0, y0); for (let i = 1; i <= 8; i++) await mouse('mouseMoved', x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * i / 8, { buttons: 1 }); await mouse('mouseReleased', x1, y1); };
-const press = selector => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
-// Exports through the same code as the Export button and measures the resulting file.
-const output = () => js(`(async () => {
-  const { makeFile } = await import('./app.js'), blob = await makeFile(), b = await createImageBitmap(blob);
-  const x = new OffscreenCanvas(200, 200).getContext('2d'); x.drawImage(b, 0, 0, 200, 200);
-  const d = x.getImageData(0, 0, 200, 200).data; let solid = 0, tinted = 0; for (let i = 3; i < d.length; i += 4) { solid += d[i] / 255 / 40000; tinted += Math.abs(d[i - 3] - d[i - 1]) > 3; }
-  return { w: b.width, h: b.height, type: blob.type, bytes: blob.size, solid, tinted, corner: d[3], middle: d[(100 * 200 + 100) * 4 + 3] };
-})()`);
-const drop = (name, type, base64) => js(`(async () => {
-  const bytes = Uint8Array.from(atob('${base64}'), c => c.charCodeAt(0)), t = new DataTransfer();
-  t.items.add(new File([bytes], '${name}', { type: '${type}' }));
-  dispatchEvent(new DragEvent('drop', { dataTransfer: t }));
-})()`);
-const fixture = async (name, type) => { await js(`document.title = ''; document.querySelector('#toast').hidden = true`); await drop(name, type, (await readFile(path.join(root, 'test/fixtures', name))).toString('base64')); };
-const AI = `/^Masking on/.test(document.querySelector('#chip-info').textContent) && /^Hover/.test(document.querySelector('#hint').textContent)`;
-const step = async (name, action) => { const t = Date.now(); await action(); console.log(`ok  ${name} (${Date.now() - t} ms)`); };
-const refined = () => js(`import('./app.js').then(m => m.settled())`); // waits for the close-up pass
-const undoAll = () => js(`(() => { const u = document.querySelector('#undo'); while (!u.disabled) u.click(); })()`);
-
-let failed = false;
-try {
+run(async () => {
   await step('starts', async () => { await until('welcome', `!!document.querySelector('#version')?.textContent`); await sleep(300); await shot('1-welcome'); });
   if (device) await press(`[data-set=device] [data-value=${device}]`);
   await step('opens a photo and gets smart masking ready', async () => { await fixture('coffee.png', 'image/png'); await until('AI', AI, 180_000); });
@@ -134,6 +78,7 @@ try {
   await step('applies filters, a .cube LUT and a second photo', async () => {
     const plain = await colourAt(0.5, 0.5);
     await js(`document.querySelectorAll('#masks button')[0].click()`);
+    await js(`(s => { s.value = 'Black and white'; s.dispatchEvent(new Event('change')); })(document.querySelector('#look-group'))`);
     await js(`[...document.querySelectorAll('#looks button')].find(b => b.textContent === 'Soft mono').click()`);
     const grey = await colourAt(0.5, 0.5); assert.ok(Math.max(...grey.slice(0, 3)) - Math.min(...grey.slice(0, 3)) <= 2, `${grey}`);
     const rows = []; for (const b of [0, 1]) for (const g of [0, 1]) for (const r of [0, 1]) rows.push(`${b} ${g} ${r}`);
@@ -172,10 +117,20 @@ try {
         await press(`[data-mode=${mode}]`);
         const out = await js(`[...document.querySelectorAll('header *, #panel *, #tools *, footer *, #edit')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || r.left < -1); }).map(e => e.outerHTML.slice(0, 80))`);
         assert.deepEqual(out, [], `${w}x${h} ${mode}`);
+        assert.ok(await js(`(t => t.scrollHeight <= t.clientHeight)(document.querySelector('#tools'))`), 'every tool shows without scrolling');
         assert.ok(await js(`document.querySelector('#stage').clientHeight > 250 && document.querySelector('#stage').clientWidth > 400`));
       }
       await press('[data-mode=mask]'); if (w === 820) await shot('7-small');
     }
+    // The title bar at its fullest: each system's window buttons, with an update waiting.
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 820, height: 560, deviceScaleFactor: 1, mobile: false });
+    const was = await js(`(() => { const u = document.querySelector('#update'), was = [document.body.classList.contains('mac'), u.innerHTML, u.hidden]; u.hidden = false; u.innerHTML = 'Update<span> to 0.1.10</span>'; document.querySelector('#export').textContent = 'Export cutout'; return was; })()`);
+    for (const system of ['mac', 'windows']) {
+      const over = await js(`(() => { document.body.classList.toggle('mac', ${system === 'mac'}); document.body.classList.toggle('windows', ${system === 'windows'}); const h = document.querySelector('header'); return Math.max(h.scrollWidth, document.querySelector('#edit').getBoundingClientRect().right, ...[...h.querySelectorAll('button')].map(b => b.getBoundingClientRect().right + parseFloat(getComputedStyle(h).paddingRight) - 1)) - innerWidth; })()`);
+      if (system === 'windows') await shot('8-windows-bar');
+      assert.ok(over <= 0, `${system} title bar is ${over} px too wide`);
+    }
+    await js(`(([mac, text, hidden]) => { document.body.classList.toggle('mac', mac); document.body.classList.toggle('windows', !mac); const u = document.querySelector('#update'); u.innerHTML = text; u.hidden = hidden; })(${JSON.stringify(was)})`);
     await cdp('Emulation.clearDeviceMetricsOverride');
     for (const t of ['lightbox', 'cyanotype', 'amberlith', 'silver', 'darkroom']) { await press(`#themes [data-value=${t}]`); await sleep(120); await shot(`theme-${t}`); }
   });
@@ -223,15 +178,4 @@ try {
     const truth = Math.PI * 1100 ** 2 / (7680 * 4320); assert.ok(Math.abs(o.solid - truth) < 0.01, `${o.solid} vs ${truth}`);
     await undoAll();
   });
-  assert.deepEqual(problems, []);
-  console.log('Smoke test passed');
-} catch (error) {
-  failed = true;
-  console.error('FAILED', error.message, problems);
-  await shot('failure').catch(() => {});
-}
-clearTimeout(deadline);
-app.kill('SIGKILL');
-await sleep(500);
-await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
-process.exit(failed ? 1 : 0);
+});

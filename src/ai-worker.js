@@ -1,6 +1,6 @@
 // Runs SAM 2.1 off the UI thread. The encoder reads a photo once; the decoder answers each hover from those features.
 import * as ort from '../node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs';
-import { cleanLogits, iou, resample, snapToEdges, toAlpha } from './mask.mjs';
+import { bounds, cleanLogits, iou, resample, snapToEdges, toAlpha } from './mask.mjs';
 
 ort.env.wasm.wasmPaths = new URL('../node_modules/onnxruntime-web/dist/', import.meta.url).href;
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, Math.ceil(navigator.hardwareConcurrency / 2)) : 1;
@@ -15,12 +15,12 @@ const PROVIDERS = {
 };
 let encoder, decoder, features;
 
-const model = (name, options) => ort.InferenceSession.create(new URL(`../models/${name}`, import.meta.url).href, {
-  externalData: [{ path: `${name}_data`, data: new URL(`../models/${name}_data`, import.meta.url).href }],
-  ...options,
-});
+const at = name => new URL(`../models/${name}`, import.meta.url).href;
+const model = (name, options) => ort.InferenceSession.create(at(name), { externalData: [{ path: `${name}_data`, data: at(`${name}_data`) }], ...options });
 
+let current = 'cpu';
 async function load(device) {
+  current = device;
   decoder ??= await model('prompt_encoder_mask_decoder.onnx', { executionProviders: ['wasm'] });
   await encoder?.release();
   encoder = null;
@@ -51,6 +51,65 @@ function pixels(bitmap) {
   const n = SIZE * SIZE, out = new Float32Array(3 * n);
   for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) out[c * n + i] = (data[i * 4 + c] / 255 - MEAN[c]) / STD[c];
   return new ort.Tensor('float32', out, [1, 3, SIZE, SIZE]);
+}
+
+// The depth and person models start on first use, so opening a photo costs nothing extra.
+const extra = {};
+async function start(name) {
+  if (extra[name]) return extra[name];
+  for (const device of [...new Set([current, 'cpu'])]) {
+    try { return (extra[name] = await ort.InferenceSession.create(at(name), { executionProviders: PROVIDERS[device] })); } catch (e) { console.warn(`${name} on ${device}: ${e.message}`); }
+  }
+  throw new Error('This part of masking could not start');
+}
+function read(bitmap, size, box = [0, 0, bitmap.width, bitmap.height]) {
+  const ctx = new OffscreenCanvas(size, size).getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, ...box, 0, 0, size, size);
+  return ctx.getImageData(0, 0, size, size).data;
+}
+
+// How near each part of the photo is, from 0 (far) to 1 (near).
+const DEPTH = 518;
+async function depth({ bitmap }) {
+  const data = read(bitmap, DEPTH), n = DEPTH * DEPTH, x = new Float32Array(3 * n);
+  bitmap.close();
+  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) x[c * n + i] = (data[i * 4 + c] / 255 - MEAN[c]) / STD[c];
+  const out = Object.values(await run(await start('depth.onnx'), { pixel_values: new ort.Tensor('float32', x, [1, 3, DEPTH, DEPTH]) }))[0];
+  const map = Float32Array.from(out.data);
+  out.dispose();
+  let low = Infinity, high = -Infinity;
+  for (const v of map) { if (v < low) low = v; if (v > high) high = v; }
+  return { map: map.map(v => (v - low) / (high - low || 1)), size: DEPTH };
+}
+
+// Background, hair, body skin, face skin, clothes and accessories, as six maps of 0 to 1.
+const PARTS = 256;
+async function partsIn(bitmap, box) {
+  const data = read(bitmap, PARTS, box), n = PARTS * PARTS, x = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) x[i * 3 + c] = data[i * 4 + c] / 255;
+  const out = Object.values(await run(await start('parts.onnx'), { input_29: new ort.Tensor('float32', x, [1, PARTS, PARTS, 3]) }))[0], logits = out.data;
+  const maps = Array.from({ length: 6 }, () => new Float32Array(n));
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    for (let k = 0; k < 6; k++) sum += maps[k][i] = Math.exp(logits[i * 6 + k]);
+    for (let k = 0; k < 6; k++) maps[k][i] /= sum;
+  }
+  out.dispose();
+  return maps;
+}
+async function parts({ bitmap }) {
+  const { width: w, height: h } = bitmap, whole = await partsIn(bitmap, [0, 0, w, h]);
+  const b = bounds(whole[0].map(v => 0.5 - v), PARTS);
+  let region = { x: 0, y: 0, w: 1, h: 1 }, maps = whole;
+  if (b && b.w * b.h < 0.6) {
+    // The model sees 256 px, so a person who fills little of the photo gets a second, closer look.
+    const pad = 0.15 * Math.max(b.w, b.h), x0 = Math.max(0, b.x - pad), y0 = Math.max(0, b.y - pad);
+    region = { x: x0, y: y0, w: Math.min(1, b.x + b.w + pad) - x0, h: Math.min(1, b.y + b.h + pad) - y0 };
+    maps = await partsIn(bitmap, [region.x * w, region.y * h, region.w * w, region.h * h]);
+  }
+  bitmap.close();
+  return { maps, size: PARTS, region, found: Boolean(b) && b.area > 0.002 };
 }
 
 const encode = async bitmap => {
@@ -99,6 +158,8 @@ const handlers = {
   encode: async ({ bitmap }) => { features = null; features = await encode(bitmap); },
   predict: ({ prompt }) => decode(features, prompt),
   refine,
+  depth,
+  parts,
 };
 
 // ONNX sessions cannot overlap, so jobs run strictly one after another.

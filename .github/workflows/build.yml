@@ -24,6 +24,7 @@ jobs:
       - run: npm run models
       - run: npm run dist
       - run: node test/smoke.mjs ${{ matrix.binary }} --device cpu --shots shots
+      - run: node test/features.mjs ${{ matrix.binary }} --device cpu --shots shots/features
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "shots-${{ matrix.os }}", path: shots }

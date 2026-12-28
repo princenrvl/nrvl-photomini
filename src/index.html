@@ -21,6 +21,7 @@
   <div class="actions">
     <button id="update" popovertarget="news" hidden></button>
     <button popovertarget="themes">Theme</button>
+    <button id="more-button" popovertarget="more">More</button>
     <button id="open">Open</button>
     <button id="export" class="main">Export</button>
   </div>
@@ -37,6 +38,8 @@
     <button data-tool="radial" title="Radial (O)"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.5"/><circle cx="10" cy="10" r="7.5" stroke-dasharray="2.4 3"/></svg>Radial</button>
     <button data-tool="ray" title="Ray (Y)"><svg viewBox="0 0 20 20"><path d="M16.5 3.5L3 9M16.5 3.5L4.5 14M16.5 3.5L10 17"/></svg>Ray</button>
     <button data-tool="text" title="Text (T)"><svg viewBox="0 0 20 20"><path d="M4 6V4h12v2M10 4v12M7.5 16h5"/></svg>Text</button>
+    <button data-tool="edges" title="Hair and soft edges (H)"><svg viewBox="0 0 20 20"><path d="M3 17c0-7 2-12 7-14M7 17c0-5 1-9 5-12M11 17c0-4 1-7 5-9M15 17c0-2 .5-4 2-5"/></svg>Hair</button>
+    <button data-tool="heal" title="Heal spots (J)"><svg viewBox="0 0 20 20"><rect x="1.5" y="6.5" width="17" height="7" rx="3.5" transform="rotate(-45 10 10)"/><path d="M9 9l2 2M11 9l-2 2"/></svg>Heal</button>
   </nav>
   <div id="stage">
     <canvas id="view" role="img" aria-label="Your photo"></canvas>
@@ -46,7 +49,7 @@
       <h2>Point at it. It’s masked.</h2>
       <p>Drop a photo here, paste one, or open a file. It never leaves this computer.</p>
       <button id="open2" class="main">Open a photo</button>
-      <p class="quiet">JPEG, PNG, WebP, AVIF, HEIC, TIFF, GIF, BMP and SVG, up to 8K</p>
+      <p class="quiet">JPEG, PNG, WebP, AVIF, HEIC, TIFF, GIF, BMP, SVG and camera RAW, up to 8K</p>
     </div>
   </div>
   <aside id="edit" aria-label="Masks, filters and light">
@@ -54,57 +57,79 @@
     <h2>Edit</h2>
     <div id="masks" class="seg stack"></div>
     <div class="group"><button id="new-mask" class="wide">New mask</button><button id="remove-mask">Remove</button></div>
-    <h2>Light and colour</h2>
-    <div class="sliders">
+    <div class="group" id="mask-tools"><button id="combine-button" class="wide" popovertarget="combine">Combine</button><button id="behind" class="wide" title="Hides this mask where the main subject is">Behind subject</button></div>
+    <details open><summary>Light and colour</summary><div class="sliders">
       <label>Brightness<input type="range" data-adjust="brightness" min="-100" max="100" value="0"></label>
       <label>Contrast<input type="range" data-adjust="contrast" min="-100" max="100" value="0"></label>
       <label>Highlights<input type="range" data-adjust="highlights" min="-100" max="100" value="0"></label>
       <label>Shadows<input type="range" data-adjust="shadows" min="-100" max="100" value="0"></label>
       <label>Saturation<input type="range" data-adjust="saturation" min="-100" max="100" value="0"></label>
       <label>Vibrance<input type="range" data-adjust="vibrance" min="-100" max="100" value="0"></label>
+      <label>Hue<input type="range" data-adjust="hue" min="-180" max="180" value="0"></label>
       <label>Warmth<input type="range" data-adjust="warmth" min="-100" max="100" value="0"></label>
       <label>Tint<input type="range" data-adjust="tint" min="-100" max="100" value="0"></label>
       <label>Sharpness<input type="range" data-adjust="sharpness" min="-100" max="100" value="0"></label>
+      <label>Blur<input type="range" data-adjust="blur" min="0" max="100" value="0"></label>
       <label><span>Colour film <input type="color" data-adjust="washColour" value="#c2203a" aria-label="Film colour"></span><input type="range" data-adjust="wash" min="0" max="100" value="0" aria-label="Colour film strength"></label>
-    </div>
-    <h2>Filter</h2>
-    <div class="sliders" id="look-amount">
-      <label>Strength<input type="range" data-adjust="lookAmount" min="0" max="100" value="100"></label>
-    </div>
-    <div id="looks"></div>
-    <button id="add-lut" class="wide">Add a .cube LUT</button>
-    <h2>Second photo</h2>
-    <button id="add-picture" class="wide">Blend in a photo</button>
-    <div class="sliders" id="picture-options">
-      <label>Blend<select data-adjust="blend"><option value="screen">Lighten</option><option value="source-over">Replace</option><option value="multiply">Darken</option><option value="overlay">Overlay</option><option value="soft-light">Soft light</option><option value="luminosity">Light only</option><option value="color">Colour only</option></select></label>
-      <label>Strength<input type="range" data-adjust="pictureAmount" min="0" max="100" value="100"></label>
-      <button id="remove-picture">Remove photo</button>
-    </div>
+      <label><span>Solid colour <input type="color" data-adjust="solidColour" value="#f4f4f2" aria-label="Solid colour"></span><input type="range" data-adjust="solid" min="0" max="100" value="0" aria-label="Solid colour strength"></label>
+    </div></details>
+    <details><summary>Curves</summary>
+      <div class="seg" data-set="channel"><button data-value="all">All</button><button data-value="red">Red</button><button data-value="green">Green</button><button data-value="blue">Blue</button></div>
+      <canvas id="curve" width="424" height="300" tabindex="0" role="img" aria-label="Curve. Click to add a point, drag to move it, double-click to remove it."></canvas>
+      <button id="reset-curve" class="wide">Reset curve</button>
+    </details>
+    <details><summary>Colour mixer</summary>
+      <div class="seg" id="hues" data-set="mix"></div>
+      <div class="sliders"><label>Hue<input type="range" data-mix="0" min="-100" max="100" value="0"></label><label>Saturation<input type="range" data-mix="1" min="-100" max="100" value="0"></label><label>Lightness<input type="range" data-mix="2" min="-100" max="100" value="0"></label></div>
+    </details>
+    <details open><summary>Filter</summary>
+      <select id="look-group" aria-label="Kind of filter"></select>
+      <div class="sliders" id="look-amount">
+        <label>Strength<input type="range" data-adjust="lookAmount" min="0" max="100" value="100"></label>
+      </div>
+      <div id="looks"></div>
+      <button id="add-lut" class="wide">Add a .cube LUT</button>
+    </details>
+    <details><summary>Second photo</summary>
+      <button id="add-picture" class="wide">Blend in a photo</button>
+      <div class="sliders" id="picture-options">
+        <label>Blend<select data-adjust="blend"><option value="screen">Lighten</option><option value="source-over">Replace</option><option value="multiply">Darken</option><option value="overlay">Overlay</option><option value="soft-light">Soft light</option><option value="luminosity">Light only</option><option value="color">Colour only</option></select></label>
+        <label>Strength<input type="range" data-adjust="pictureAmount" min="0" max="100" value="100"></label>
+        <button id="remove-picture">Remove photo</button>
+      </div>
+    </details>
   </aside>
 </main>
 
 <div id="panel">
   <section data-for="mask">
     <div class="row">
-      <div class="group" data-opt="smart"><span>Pick</span><div class="seg" data-set="reach"><button data-value="auto">Auto</button><button data-value="part">Part</button><button data-value="object">Object</button><button data-value="background">Background</button></div></div>
+      <div class="group" data-opt="smart"><span>Pick</span><div class="seg" data-set="reach"><button data-value="auto">Auto</button><button data-value="part">Part</button><button data-value="object">Object</button><button data-value="background">Background</button><button data-value="named" title="Hover over hair, skin, clothes or sky">By name</button></div><button popovertarget="find">Find…</button></div>
       <div class="group" data-opt="shape"><span>Shape</span><div class="seg" data-set="shape"><button data-value="rect">Rectangle</button><button data-value="ellipse">Ellipse</button></div></div>
-      <div class="group" data-opt="brush"><label>Size <input type="range" id="size" min="1" max="100" value="22"></label><label>Softness <input type="range" id="softness" min="0" max="100" value="30"></label></div>
+      <div class="group" data-opt="brush edges heal"><label>Size <input type="range" id="size" min="1" max="100" value="22"></label></div><div class="group" data-opt="brush"><label>Softness <input type="range" id="softness" min="0" max="100" value="30"></label><label>Strength <input type="range" id="strength" min="5" max="100" value="100"></label></div>
       <div class="group" data-opt="radial"><label>Feather <input type="range" id="feather" min="0" max="100" value="70"></label></div>
       <div class="group" data-opt="text"><label>Text <input type="text" id="text" maxlength="60" value="MORE"></label><label><input type="checkbox" id="stacked" checked> Stack letters</label></div>
-      <div class="group" data-opt="colour"><label>Range <input type="range" id="tolerance" min="2" max="120" value="28"></label><label><input type="checkbox" id="everywhere"> Whole photo</label></div>
-      <div class="group" data-opt="brush lasso shape colour linear radial ray text"><div class="seg" data-set="action"><button data-value="add">Add</button><button data-value="sub">Remove</button></div></div>
+      <div class="group" data-opt="colour"><div class="seg" data-set="range"><button data-value="colour">Colour</button><button data-value="light">Light</button><button data-value="depth">Distance</button></div><label>Range <input type="range" id="tolerance" min="2" max="120" value="28"></label></div>
+      <div class="group" data-opt="colour" data-range="colour"><label><input type="checkbox" id="everywhere"> Whole photo</label></div>
+      <div class="group" data-opt="colour" data-range="light depth"><div class="seg" id="bands"><button data-band="0,0.33"></button><button data-band="0.33,0.67"></button><button data-band="0.67,1"></button></div><label>From <input type="range" id="from" min="0" max="100" value="0"></label><label>to <input type="range" id="to" min="0" max="100" value="100" aria-label="To"></label></div>
+      <div class="group" data-opt="brush lasso shape colour linear radial ray text"><div class="seg" data-set="action"><button data-value="add">Add</button><button data-value="sub">Remove</button><button data-value="and" title="Keeps only the part inside both">Overlap</button></div></div>
       <div class="group end"><button id="undo">Undo</button><button id="redo">Redo</button><button id="invert">Invert</button><button id="clear">Clear</button></div>
     </div>
     <div class="row">
-      <div class="group"><span>Result</span><div class="seg" data-set="result"><button data-value="overlay">Overlay</button><button data-value="photo">Photo</button><button data-value="cutout">Cutout</button><button data-value="colour">Colour</button><button data-value="blur">Blur</button><button data-value="mask">Mask</button></div>
-        <input type="color" id="fill" value="#f4f4f2" aria-label="Background colour" data-result="colour"><input type="range" id="amount" min="2" max="100" value="35" aria-label="Blur amount" data-result="blur"></div>
+      <div class="group"><span>Result</span><div class="seg" data-set="result"><button data-value="overlay">Overlay</button><button data-value="photo">Photo</button><button data-value="cutout">Cutout</button><button data-value="colour">Colour</button><button data-value="gradient">Gradient</button><button data-value="picture">Picture</button><button data-value="blur">Blur</button><button data-value="mask">Mask</button></div>
+        <input type="color" data-back="colour" aria-label="Background colour" data-result="colour gradient"><input type="color" data-back="colour2" aria-label="Second background colour" data-result="gradient"><button id="choose-back" data-result="picture">Choose…</button><input type="range" data-back="amount" min="0" max="100" aria-label="Blur amount" data-result="blur">
+        <label data-result="cutout colour gradient picture">Shadow <input type="range" data-back="shadow" min="0" max="100"></label><label data-result="cutout colour gradient picture blur" title="Removes the old background's colour from hair and soft edges"><input type="checkbox" data-back="clean"> Clean edges</label></div>
       <div class="group end"><label>Soften edge <input type="range" id="soften" data-adjust="soften" min="0" max="100" value="0"></label><label>Grow edge <input type="range" id="grow-by" data-adjust="grow" min="-50" max="50" value="0"></label></div>
     </div>
   </section>
   <section data-for="crop"><div class="row">
     <div class="group"><span>Shape</span><div class="seg" data-set="ratio"><button data-value="free">Free</button><button data-value="original">Original</button><button data-value="1:1">1:1</button><button data-value="4:5">4:5</button><button data-value="3:2">3:2</button><button data-value="16:9">16:9</button><button data-value="9:16">9:16</button></div></div>
     <div class="group end"><output id="crop-size"></output><button id="uncrop">Reset crop</button></div>
-  </div></section>
+  </div><div class="row">
+    <div class="group"><label>Ready size <select id="ready"></select></label></div>
+    <div class="group"><label>Straighten <input type="range" data-level="angle" min="-45" max="45" step="0.1" value="0"></label><label>Tilt up <input type="range" data-level="vertical" min="-100" max="100" value="0"></label><label>Tilt side <input type="range" data-level="horizontal" min="-100" max="100" value="0"></label></div>
+    <div class="group end"><button id="turn-left">Turn left</button><button id="turn-right">Turn right</button><button id="flip">Flip</button></div>
+  </div><p id="rules" hidden></p></section>
   <section data-for="resize"><div class="row">
     <div class="group"><label>Width <input type="number" id="out-w" min="1" max="8192"></label><label>Height <input type="number" id="out-h" min="1" max="8192"></label><span>px</span></div>
     <div class="group"><span>Longest side</span><div class="seg" id="presets"><button data-long="7680">8K</button><button data-long="3840">4K</button><button data-long="1920">1920</button><button data-long="1080">1080</button></div></div>
@@ -113,6 +138,7 @@
   <section data-for="compress"><div class="row">
     <div class="group"><span>Format</span><div class="seg" data-set="format"><button data-value="jpeg">JPEG</button><button data-value="webp">WebP</button><button data-value="png">PNG</button></div></div>
     <div class="group" id="quality-group"><label>Quality <input type="range" id="quality" min="5" max="100" value="82"></label><output id="quality-out">82</output></div>
+    <div class="group"><label>Keep under <input type="number" id="limit" min="5" max="100000" placeholder="any"> KB</label></div>
     <div class="group end"><output id="weight" aria-live="polite"></output></div>
   </div></section>
 </div>
@@ -136,7 +162,28 @@
   <button data-style="pop">Subject pop<small>Finds the subject, calms what is behind it</small></button>
   <button data-style="double">Double exposure<small>Blends a second photo into the subject</small></button>
   <button data-style="poster">Poster letters<small>Your photo inside big stacked letters</small></button>
+  <button data-style="behind">Text behind<small>Big words between the subject and the background</small></button>
+  <button data-style="sticker">Sticker or logo<small>Places a picture you can move, size and put behind</small></button>
+  <button data-style="depth">Distance blur<small>Blurs what is far away, like a fast lens</small></button>
+  <button data-style="fog">Fog<small>Pale haze that grows with distance</small></button>
+  <button data-style="vignette">Vignette<small>Darker corners you can move and resize</small></button>
+  <h3>My styles</h3>
+  <div id="mine"></div>
+  <div class="group"><input type="text" id="style-name" maxlength="40" placeholder="Name this look" aria-label="Style name"><button id="save-style">Save look</button></div>
+  <button id="open-style">Open a style file…</button>
 </div>
+<div id="find" popover><p>Find and mask</p><div class="seg stack">
+  <button data-find="subject">Main subject</button><button data-find="background">Background</button><button data-find="sky">Sky</button><button data-find="person">Person</button><button data-find="face">Face</button><button data-find="hair">Hair</button><button data-find="skin">Skin</button><button data-find="clothes">Clothes</button>
+</div></div>
+<div id="combine" popover><p>Combine this mask with</p><select id="other" aria-label="Other mask"></select><div class="seg stack">
+  <button data-combine="add">Add it<small>Both areas together</small></button><button data-combine="sub">Subtract it<small>This mask without the other</small></button><button data-combine="and">Overlap only<small>Where both masks meet</small></button>
+</div></div>
+<div id="more" popover><div class="seg stack">
+  <button id="save-project">Save project<small>Photo, masks and settings in one file</small></button>
+  <button id="copy">Copy picture<small>Paste it into another app</small></button>
+  <button id="many">Edit many photos…<small>Same look, size and format for all of them</small></button>
+</div></div>
+<dialog id="batch"><h2 id="batch-title"></h2><progress id="batch-bar" value="0" max="1"></progress><p id="batch-note"></p><div class="group"><button id="batch-stop">Stop</button></div></dialog>
 <div id="devices" popover><p>Mask on</p><div class="seg stack" data-set="device">
   <button data-value="auto">Auto<small>Picks the fastest chip</small></button>
   <button data-value="gpu">GPU<small id="gpu-name"></small></button>
@@ -146,7 +193,9 @@
 <div id="news" popover><h2 id="news-title"></h2><div id="notes"></div><div class="group"><button class="main" id="install">Update and restart</button><button popovertarget="news" popovertargetaction="hide">Later</button></div></div>
 <div id="toast" role="status" hidden></div>
 <input type="file" id="lut" accept=".cube" hidden>
-<input type="file" id="picture" accept="image/*,.heic,.heif,.tif,.tiff,.avif" hidden>
-<input type="file" id="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif" hidden>
+<input type="file" id="picture" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw" hidden>
+<input type="file" id="style-file" accept=".photostyle" hidden>
+<input type="file" id="files" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw" multiple hidden>
+<input type="file" id="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw,.photomini" hidden>
 </body>
 </html>

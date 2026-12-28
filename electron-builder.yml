@@ -11,9 +11,15 @@ files:
   - '!node_modules/onnxruntime-web/dist/*'
   - node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs
   - node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.{mjs,wasm}
+  # The page loads the bundle above, which already contains these.
+  - '!node_modules/{onnxruntime-common,protobufjs,@protobufjs,flatbuffers,long,guid-typescript,platform}/**'
+  - '!node_modules/libheif-js/libheif/**'
+  - '!node_modules/libraw-wasm/dist/*.map'
   - '!node_modules/@fontsource-variable/**'
   - node_modules/@fontsource-variable/archivo/LICENSE
   - node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2
+electronLanguages: [en, en-US]
+fileAssociations: [{ ext: photomini, name: PhotoMini project, role: Editor }]
 artifactName: PhotoMini-${version}-${os}-${arch}.${ext}
 mac:
   category: public.app-category.photography

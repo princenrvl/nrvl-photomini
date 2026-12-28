@@ -2,6 +2,20 @@
 
 Each section becomes the release notes that the app shows before it updates.
 
+## 0.1.2
+
+- Save projects and reopen them with every mask editable. Unsaved work comes back after a crash.
+- Hair brush for hair and fur, and a heal brush for spots.
+- Mask by name (hair, face, skin, clothes, sky), by light and by distance. Combine masks by adding, taking away or overlapping.
+- New backgrounds: gradient, your own photo and a soft shadow, with cleaner edges.
+- Text behind the subject, plus new quick styles. Save your own styles and share them.
+- Curves, a colour mixer, hue, blur and solid colour.
+- 43 more filters, grouped for portraits, landscapes, city and night, film, and black and white.
+- Straighten, tilt, turn and flip.
+- Ready sizes for social media, Indian passport, OCI and visa photos, and prints.
+- Copy edits to many photos at once, and copy the result to other apps.
+- Opens camera RAW files.
+
 ## 0.1.1
 
 - Stack as many masks as you like, each with its own light, colour, filter and blended photo.

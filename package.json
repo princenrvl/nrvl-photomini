@@ -1,7 +1,7 @@
 {
   "name": "nrvl-photomini",
   "productName": "PhotoMini",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Hover to mask, then light, colour and blend. A fast, local photo editor for Mac and Windows. An NRVL Product.",
   "author": "NRVL Labs",
   "license": "MIT",
@@ -12,6 +12,7 @@
     "@fontsource-variable/archivo": "^6.0.1",
     "electron-updater": "^6.8.11",
     "libheif-js": "^1.23.7",
+    "libraw-wasm": "1.6.0",
     "onnxruntime-web": "^1.31.1",
     "utif2": "^4.1.0"
   },
@@ -24,6 +25,7 @@
     "start": "electron .",
     "test": "node --test test/*.test.mjs",
     "smoke": "node test/smoke.mjs",
+    "features": "node test/features.mjs",
     "dist": "electron-builder --publish never"
   },
   "overrides": {

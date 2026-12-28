@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
-const { writeFile, mkdtemp, access, constants } = require('node:fs/promises');
+const { access, constants, mkdir, mkdtemp, readFile, rename, rm, writeFile } = require('node:fs/promises');
+const { rmSync } = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { promisify } = require('node:util');
 const path = require('node:path');
@@ -10,34 +11,72 @@ const run = promisify(execFile);
 const ROOT = path.join(__dirname, '..');
 const RELEASES = 'https://github.com/princenrvl/nrvl-photomini/releases/latest';
 const mac = process.platform === 'darwin';
-let win, dirty = false;
+let win, dirty = false, project = null, folder = null;
 
 app.commandLine.appendSwitch('enable-features', 'WebMachineLearningNeuralNetwork'); // WebNN is the way to the NPU
 app.commandLine.appendSwitch('force_high_performance_gpu');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.json': 'application/json' };
 const HEADERS = {
   // Cross-origin isolation turns on WASM threads for CPU masking.
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Embedder-Policy': 'require-corp',
   'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'self' blob:",
 };
+// The RAW decoder builds its bindings with eval. Only its own worker may do that, and it can reach nothing but app files.
+const RAW_WORKER = path.join(ROOT, 'node_modules/libraw-wasm/dist/worker.js');
+const RAW_POLICY = { 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'" };
 async function serve(request) {
   const file = path.join(ROOT, path.normalize(decodeURIComponent(new URL(request.url).pathname)));
   if (!file.startsWith(ROOT + path.sep)) return new Response(null, { status: 403 });
   try {
     const { body } = await net.fetch(pathToFileURL(file).href);
-    return new Response(body, { headers: { ...HEADERS, 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream' } });
+    return new Response(body, { headers: { ...HEADERS, ...(file === RAW_WORKER && RAW_POLICY), 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream' } });
   } catch {
     return new Response(null, { status: 404 });
   }
 }
 
 const discard = () => !dirty || dialog.showMessageBoxSync(win, {
-  type: 'warning', message: 'Leave this photo without exporting?', detail: 'Your mask, crop and size changes will be lost.',
+  type: 'warning', message: 'Leave this photo without saving?', detail: 'Changes since your last save or export will be lost.',
   buttons: ['Keep editing', 'Leave photo'], defaultId: 0, cancelId: 0,
 }) === 1;
+
+// Writes beside the old file first, so a crash or a full disk never leaves half a file.
+async function replaceFile(file, bytes) {
+  const fresh = `${file}.part`;
+  try { await writeFile(fresh, Buffer.from(bytes)); await rename(fresh, file); } catch (error) { await rm(fresh, { force: true }); throw error; }
+}
+
+// The crash copy: the photo once, and the edits after each change. It goes away once the work is saved or left on purpose.
+const safe = () => path.join(app.getPath('userData'), 'unsaved');
+let keeping = Promise.resolve(), ours = false; // `ours` is true when the copy belongs to this session
+const inTurn = action => { const done = keeping.then(action); keeping = done.catch(() => {}); return done; };
+const forget = () => inTurn(async () => { ours = false; await rm(safe(), { recursive: true, force: true }); });
+ipcMain.handle('keep', (_, photo, edits) => inTurn(async () => {
+  if (!dirty) return;
+  await mkdir(safe(), { recursive: true });
+  if (photo) { await rm(path.join(safe(), 'edits'), { force: true }); await replaceFile(path.join(safe(), 'photo'), photo); }
+  await replaceFile(path.join(safe(), 'edits'), edits);
+  ours = true;
+}));
+ipcMain.handle('kept', () => inTurn(async () => {
+  try { return { photo: await readFile(path.join(safe(), 'photo')), edits: await readFile(path.join(safe(), 'edits')) }; } catch { return null; }
+}));
+ipcMain.handle('forget', forget);
+
+// A project opened from Finder or Explorer waits here until the page is ready.
+const PROJECT = /\.photomini$/i;
+let waiting = process.argv.find(a => PROJECT.test(a)), ready = false;
+async function openWaiting() {
+  if (!waiting || !ready || !win) return;
+  const file = waiting;
+  waiting = null;
+  try { send('open', { name: path.basename(file), bytes: await readFile(file) }); project = file; } catch (error) { dialog.showErrorBox('Could not open the project', error.message); }
+}
+const openLater = file => { waiting = file; if (!win && app.isReady()) createWindow(); openWaiting(); };
+app.on('open-file', (e, file) => { e.preventDefault(); if (PROJECT.test(file)) openLater(file); });
 
 function createWindow() {
   win = new BrowserWindow({
@@ -49,8 +88,8 @@ function createWindow() {
   });
   win.once('ready-to-show', () => win.show());
   win.on('page-title-updated', e => e.preventDefault());
-  win.on('close', e => { if (!discard()) e.preventDefault(); });
-  win.on('closed', () => { win = null; dirty = false; });
+  win.on('close', e => { if (!discard()) e.preventDefault(); else if (ours) { ours = false; rmSync(safe(), { recursive: true, force: true }); } });
+  win.on('closed', () => { win = null; dirty = ready = false; project = null; });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.loadURL('app://photomini/src/index.html');
@@ -62,7 +101,7 @@ const menuItem = (label, accelerator, action) => ({ label, accelerator, click: (
 const openFromMenu = () => win?.webContents.executeJavaScript("document.querySelector('#file').click()", true);
 Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([
   { role: 'appMenu', submenu: [{ role: 'about' }, { label: 'Check for updates', click: () => checkForUpdate(true) }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] },
-  { label: 'File', submenu: [{ label: 'Open photo…', accelerator: 'Cmd+O', click: openFromMenu }, menuItem('Export…', 'Cmd+E', 'export'), { type: 'separator' }, { role: 'close' }] },
+  { label: 'File', submenu: [{ label: 'Open photo…', accelerator: 'Cmd+O', click: openFromMenu }, { type: 'separator' }, menuItem('Save project', 'Cmd+S', 'save'), menuItem('Save project as…', 'Shift+Cmd+S', 'saveAs'), menuItem('Export…', 'Cmd+E', 'export'), menuItem('Edit many photos…', undefined, 'many'), { type: 'separator' }, { role: 'close' }] },
   { label: 'Edit', submenu: [menuItem('Undo', 'Cmd+Z', 'undo'), menuItem('Redo', 'Shift+Cmd+Z', 'redo'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
   { role: 'windowMenu' },
 ]) : null);
@@ -81,8 +120,35 @@ ipcMain.handle('info', async () => {
   }
   return { version: app.getVersion(), mac, gpu: /swiftshader|basic render/i.test(name) ? '' : name, npu };
 });
-ipcMain.on('dirty', (_, value) => { dirty = Boolean(value); });
+ipcMain.on('dirty', (_, value) => {
+  if (dirty && !value && ours) forget();
+  dirty = Boolean(value);
+});
 ipcMain.handle('discard', () => discard());
+ipcMain.on('opened', (_, file) => { project = PROJECT.test(file) && path.isAbsolute(file) ? file : null; });
+ipcMain.handle('save-project', async (_, bytes, name, fresh) => {
+  if (!project || fresh) {
+    const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), path.basename(name)), filters: [{ name: 'PhotoMini project', extensions: ['photomini'] }] });
+    if (canceled) return null;
+    project = PROJECT.test(filePath) ? filePath : `${filePath}.photomini`;
+  }
+  await replaceFile(project, bytes);
+  return project;
+});
+ipcMain.handle('choose-folder', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, { message: 'Choose where the edited photos go', buttonLabel: 'Save here', properties: ['openDirectory', 'createDirectory'] });
+  folder = canceled ? null : filePaths[0];
+  return folder;
+});
+// Never replaces a photo: a taken name gets a number.
+ipcMain.handle('save-in-folder', async (_, bytes, name) => {
+  if (!folder) throw new Error('No folder was chosen');
+  const { name: stem, ext } = path.parse(path.basename(name));
+  for (let i = 1; ; i++) {
+    const file = path.join(folder, i === 1 ? stem + ext : `${stem} ${i}${ext}`);
+    try { await writeFile(file, Buffer.from(bytes), { flag: 'wx' }); return file; } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
+});
 ipcMain.on('titlebar', (_, color, symbolColor) => { if (!mac) win?.setTitleBarOverlay({ color, symbolColor }); });
 ipcMain.handle('save', async (_, bytes, name, extension) => {
   const { canceled, filePath } = await dialog.showSaveDialog(win, {
@@ -143,12 +209,12 @@ ipcMain.handle('install-update', async () => {
 });
 
 if (app.requestSingleInstanceLock()) {
-  app.on('second-instance', () => { win?.restore(); win?.focus(); });
+  app.on('second-instance', (_, argv) => { win?.restore(); win?.focus(); const file = argv.find(a => PROJECT.test(a)); if (file) openLater(file); });
   app.whenReady().then(() => {
     protocol.handle('app', serve);
     createWindow();
     app.on('activate', () => { if (!win) createWindow(); });
-    ipcMain.on('ready', () => checkForUpdate(false));
+    ipcMain.on('ready', () => { ready = true; openWaiting(); checkForUpdate(false); });
     setInterval(checkForUpdate, 6 * 60 * 60 * 1000, false);
   });
   app.on('window-all-closed', () => { if (!mac) app.quit(); });

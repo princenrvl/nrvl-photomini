@@ -2,6 +2,11 @@
 
 Each section becomes the release notes that the app shows before it updates.
 
+## 0.1.3
+
+- Filters, light and colour now work as soon as you open a photo. Before, they did nothing until you had made a mask.
+- A filter or slider used on an empty mask now tells you why nothing changed, and can move it to the whole photo.
+
 ## 0.1.2
 
 - Save projects and reopen them with every mask editable. Unsaved work comes back after a crash.

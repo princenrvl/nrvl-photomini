@@ -73,6 +73,17 @@ function commit(patch) {
   doc = { ...doc, ...patch };
   future = [];
   refresh();
+  if (past.at(-1).masks !== doc.masks) explainEmpty();
+}
+// Light and filters on a mask without an area change nothing on screen, so say why and offer the likely wish.
+function explainEmpty() {
+  const m = active();
+  if (!doc.active || m.ops.length || !hasLook(m)) return;
+  toast('This mask is empty, so nothing changes yet. Mark an area first.', 'Use on whole photo', () => {
+    if (active() !== m) return;
+    const chosen = Object.fromEntries(Object.entries(m).filter(([key, value]) => key in NEUTRAL && value !== EMPTY[key]));
+    commit({ masks: doc.masks.map((o, i) => (!i ? { ...o, ...chosen } : o === m ? EMPTY : o)), active: 0 });
+  });
 }
 function select(i) {
   const same = photo.exported === doc;

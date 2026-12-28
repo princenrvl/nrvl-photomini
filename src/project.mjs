@@ -5,7 +5,7 @@ import { LEVEL } from './warp.mjs';
 
 export const EMPTY = { ...NEUTRAL, ops: [], soften: 0, grow: 0, layer: null };
 export const BACK = { colour: '#f4f4f2', colour2: '#8fa9bd', amount: 35, picture: null, shadow: 0, clean: true };
-export const FRESH = { masks: [EMPTY, EMPTY], active: 1, crop: null, longest: null, size: null, heals: [], level: LEVEL, back: BACK };
+export const FRESH = { masks: [EMPTY, EMPTY], active: 0, crop: null, longest: null, size: null, heals: [], level: LEVEL, back: BACK };
 export const RESULTS = ['overlay', 'photo', 'cutout', 'colour', 'gradient', 'picture', 'blur', 'mask'];
 export const NAMES = ['subject', 'background', 'person', 'face', 'hair', 'skin', 'clothes', 'sky'];
 

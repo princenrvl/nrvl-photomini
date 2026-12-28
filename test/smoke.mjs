@@ -160,6 +160,18 @@ run(async () => {
     assert.deepEqual(seen, [[255, 0, 0], [0, 0, 255]]);
     await fixture('cup.tiff', 'image/tiff'); await until('tiff', `document.querySelector('#out-w').value == 302`);
   });
+  await step('edits a new photo without a mask, and explains an empty mask', async () => {
+    const filter = name => js(`[...document.querySelectorAll('#looks button')].find(b => b.textContent === '${name}').click()`), chosen = () => js(`document.querySelector('#masks [aria-pressed=true]').textContent`);
+    const plain = await colourAt(0.5, 0.5), changed = async () => !alike(plain, await colourAt(0.5, 0.5));
+    await js(`(s => { s.value = 'Black and white'; s.dispatchEvent(new Event('change')); })(document.querySelector('#look-group'))`);
+    assert.equal(await chosen(), 'Whole photo');
+    await filter('Soft mono'); assert.ok(await changed(), 'a filter shows on a new photo'); await undoAll();
+    await set('brightness', 60); assert.ok(await changed(), 'light shows on a new photo'); await undoAll();
+    await press('#new-mask'); await filter('Soft mono');
+    assert.ok(!(await changed())); assert.match(await js(`document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent`), /mask is empty/);
+    await press('#toast button'); assert.ok(await changed(), 'the offer moves the filter to the whole photo'); assert.equal(await chosen(), 'Whole photo');
+    await undoAll(); assert.ok(!(await changed()));
+  });
   await step('explains a broken file and keeps the current photo', async () => { await fixture('broken.jpg', 'image/jpeg'); await until('message', `/Could not open/.test(document.querySelector('#toast').textContent) && !document.querySelector('#toast').hidden`); assert.equal((await output()).w, 302); });
   await step('handles 1 px and larger-than-8K photos', async () => {
     const make = (w, h) => js(`(async () => { const c = new OffscreenCanvas(${w}, ${h}), x = c.getContext('2d'); x.fillStyle = '#39c'; x.fillRect(0, 0, ${w}, ${h}); x.fillStyle = '#fa0'; x.beginPath(); x.arc(${w / 2}, ${h / 2}, ${Math.min(w, h) / 4}, 0, 7); x.fill(); const t = new DataTransfer(); t.items.add(new File([await c.convertToBlob({ type: 'image/jpeg' })], 'made.jpg', { type: 'image/jpeg' })); dispatchEvent(new DragEvent('drop', { dataTransfer: t })); })()`);

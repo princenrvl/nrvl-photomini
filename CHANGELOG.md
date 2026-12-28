@@ -2,6 +2,10 @@
 
 Each section becomes the release notes that the app shows before it updates.
 
+## 0.1.4
+
+- Behind subject, Find subject and the quick styles no longer mistake grass, a wall or the ground for the subject.
+
 ## 0.1.3
 
 - Filters, light and colour now work as soon as you open a photo. Before, they did nothing until you had made a mask.

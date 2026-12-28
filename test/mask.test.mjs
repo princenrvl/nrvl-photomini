@@ -59,3 +59,14 @@ test('outputSize keeps the ratio', () => {
   assert.deepEqual(m.outputSize({ w: 7680, h: 4320 }, null), { w: 7680, h: 4320 });
   assert.deepEqual(m.outputSize({ w: 5000, h: 1 }, 10), { w: 10, h: 1 });
 });
+
+test('a subject is nearer than the rest of the photo and does not run across it', () => {
+  const n = 16, map = f => Float32Array.from({ length: n * n }, (_, i) => f(i % n, Math.floor(i / n)));
+  const animal = (x, y) => x > 4 && x < 11 && y > 5 && y < 14, near = map((x, y) => (animal(x, y) ? 0.8 : y / n * 0.6));
+  const back = (area, depth = near, sky = map(() => 0)) => m.isBackdrop(map((x, y) => (area(x, y) ? 1 : -1)), n, depth, sky, n);
+  assert.equal(back(animal), false);
+  assert.equal(back((x, y) => animal(x, y) || (y > 12 && x < 11)), false, 'a subject cut off by one side');
+  assert.equal(back((x, y) => y > 2 && !animal(x, y)), true, 'the grass around it');
+  assert.equal(back((x, y) => y > 6), true, 'the whole foreground');
+  assert.equal(back((x, y) => y < 5 && x < 11, map(() => 0.5), map((x, y) => +(y < 5))), true, 'sky');
+});

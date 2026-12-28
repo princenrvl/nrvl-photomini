@@ -1,6 +1,6 @@
 import { grade } from './grade.mjs';
 import { GROUPS, HUES, LOOKS, NEUTRAL, changesColour, curveTable, hasLook, narrow, parseCube, sample as readTable, unpackLooks, widen } from './looks.mjs';
-import { bounds, centredCrop, cleanLogits, dragCrop, outputSize, pickColour, resample, toAlpha } from './mask.mjs';
+import { bounds, centredCrop, cleanLogits, dragCrop, isBackdrop, outputSize, pickColour, resample, toAlpha } from './mask.mjs';
 import { EMPTY, FRESH, flatten, fromStyle, pack, readDoc, readStyle, readView, toStyle, unpack } from './project.mjs';
 import { SIZES, cropAround, frameHead, sizeById } from './sizes.mjs';
 import { LEVEL, apply, frameSize, invert as inverse, isLevel, matrixOf, times, warp } from './warp.mjs';
@@ -1195,9 +1195,9 @@ async function findSubject(p) {
   }
   if (ticket !== reading) throw new Error('The photo changed');
   if (!seen.length) return null;
-  // A clear sky is often the largest thing, so it only counts when nothing else was found.
-  const { map, size } = await skyOf(p), far = m => { let all = 0, sky = 0; m.logits.forEach((v, i) => { if (v > 0) { all++; sky += map[Math.floor(Math.floor(i / LOGITS) / LOGITS * size) * size + Math.floor(i % LOGITS / LOGITS * size)]; } }); return sky / all > 0.5; };
-  const rank = seen.map(m => ({ m, far: far(m) })).sort((a, b) => a.far - b.far || b.m.box.area - a.m.box.area), found = rank[0].m;
+  // Grass, a wall or a clear sky is often the largest thing, so a backdrop only counts when nothing else was found.
+  const { map: sky, size } = await skyOf(p), { map: near } = await depthOf(p);
+  const rank = seen.map(m => ({ m, back: isBackdrop(m.logits, LOGITS, near, sky, size) })).sort((a, b) => a.back - b.back || b.m.box.area - a.m.box.area), found = rank[0].m;
   const smart = { ...whole(bitmapOf(toAlpha(resample(found.logits, LOGITS, 512, 512), 0.8), 512, 512), p), outside: false, mode: 'add', named: 'subject' };
   await sharpen(smart, found, p);
   return smart;

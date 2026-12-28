@@ -152,3 +152,18 @@ export function outputSize(crop, longest) {
   const k = longest ? longest / Math.max(crop.w, crop.h) : 1;
   return { w: Math.max(1, Math.round(crop.w * k)), h: Math.max(1, Math.round(crop.h * k)) };
 }
+
+// Tells a backdrop from a subject. A backdrop is mostly sky, farther away than the rest of the photo, or runs from side to side.
+// `near` (0 far, 1 near) and `sky` are square maps with sides of `size`.
+export function isBackdrop(logits, n, near, sky, size) {
+  let all = 0, inside = 0, outside = 0, above = 0, left = 0, right = 0;
+  for (let y = 0; y < n; y++) {
+    left += logits[y * n + 1] > 0;
+    right += logits[y * n + n - 2] > 0;
+    for (let x = 0; x < n; x++) {
+      const i = Math.floor(y / n * size) * size + Math.floor(x / n * size);
+      if (logits[y * n + x] > 0) { all++; inside += near[i]; above += sky[i]; } else outside += near[i];
+    }
+  }
+  return above / all > 0.5 || inside / all < outside / (n * n - all) || Math.min(left, right) > n / 2;
+}

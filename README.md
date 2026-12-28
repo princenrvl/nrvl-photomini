@@ -38,6 +38,70 @@
 | **Filters for each kind of photo** | **Text behind the subject** |
 | ![Landscape filters with live previews, Lightbox theme](docs/filters.jpg) | ![Large letters standing behind a cat, Silver theme](docs/behind.jpg) |
 
+## Sample work
+
+One photo, eleven kinds of mask, all made in PhotoMini. The masked area shows in red while you work.
+
+| The mask in PhotoMini | The finished picture |
+| --- | --- |
+| ![PhotoMini with the word WILD masked behind two buffalo and an egret](docs/samples/text-mask.jpg) | ![The word WILD standing behind two buffalo and an egret](docs/samples/text.jpg) |
+
+Click any picture below to see its mask in the app.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/samples/original.jpg" width="100%" alt="The original photo of two buffalo and an egret"><br><b>Original</b><br><sub>The photo before any mask.</sub></td>
+    <td width="33%" valign="top"><a href="docs/samples/text-mask.jpg"><img src="docs/samples/text.jpg" width="100%" alt="Text mask: type a word, then Alt-click the animals so it stands behind them"></a><br><b>Text</b><br><sub>Type a word, then Alt-click the animals so it stands behind them.</sub></td>
+    <td width="33%" valign="top"><a href="docs/samples/smart-mask.jpg"><img src="docs/samples/smart.jpg" width="100%" alt="Smart mask: click the bird, invert, and take the colour out of the rest"></a><br><b>Smart</b><br><sub>Click the bird, invert, and take the colour out of the rest.</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><a href="docs/samples/linear-mask.jpg"><img src="docs/samples/linear.jpg" width="100%" alt="Linear mask: drag from the top down to the horns and add an orange film"></a><br><b>Linear</b><br><sub>Drag from the top down to the horns and add an orange film.</sub></td>
+    <td width="33%" valign="top"><a href="docs/samples/radial-mask.jpg"><img src="docs/samples/radial.jpg" width="100%" alt="Radial mask: drag out from the face, invert, and darken"></a><br><b>Radial</b><br><sub>Drag out from the face, invert, and darken.</sub></td>
+    <td width="33%" valign="top"><a href="docs/samples/ray-mask.jpg"><img src="docs/samples/ray.jpg" width="100%" alt="Ray mask: drag three beams from the corner, then keep them off the animals"></a><br><b>Ray</b><br><sub>Drag three beams from the corner, then keep them off the animals.</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><a href="docs/samples/colour-mask.jpg"><img src="docs/samples/colour.jpg" width="100%" alt="Colour mask: click the dry grass and turn its hue to green"></a><br><b>Colour</b><br><sub>Click the dry grass and turn its hue to green.</sub></td>
+    <td width="33%" valign="top"><a href="docs/samples/distance-mask.jpg"><img src="docs/samples/distance.jpg" width="100%" alt="Distance mask: pick everything far away, then add mist and blur"></a><br><b>Distance</b><br><sub>Pick everything far away, then add mist and blur.</sub></td>
+    <td width="33%" valign="top"><a href="docs/samples/light-mask.jpg"><img src="docs/samples/light.jpg" width="100%" alt="Light mask: pick the shadows and add a blue film"></a><br><b>Light</b><br><sub>Pick the shadows and add a blue film.</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><a href="docs/samples/brush-mask.jpg"><img src="docs/samples/brush.jpg" width="100%" alt="Brush mask: paint along the horns and add a gold film"></a><br><b>Brush</b><br><sub>Paint along the horns and add a gold film.</sub></td>
+    <td width="33%" valign="top"><a href="docs/samples/lasso-mask.jpg"><img src="docs/samples/lasso.jpg" width="100%" alt="Lasso mask: draw around the bird and add a pink film"></a><br><b>Lasso</b><br><sub>Draw around the bird and add a pink film.</sub></td>
+    <td width="33%" valign="top"><a href="docs/samples/shape-mask.jpg"><img src="docs/samples/shape.jpg" width="100%" alt="Shape mask: draw a frame, invert, then blur and grey the outside"></a><br><b>Shape</b><br><sub>Draw a frame, invert, then blur and grey the outside.</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary><b>See all eleven masks in the app</b></summary>
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/samples/text-mask.jpg" width="100%" alt="Text mask shown in red in PhotoMini"><br><b>Text</b></td>
+    <td width="50%" valign="top"><img src="docs/samples/smart-mask.jpg" width="100%" alt="Smart mask shown in red in PhotoMini"><br><b>Smart</b></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/samples/linear-mask.jpg" width="100%" alt="Linear mask shown in red in PhotoMini"><br><b>Linear</b></td>
+    <td width="50%" valign="top"><img src="docs/samples/radial-mask.jpg" width="100%" alt="Radial mask shown in red in PhotoMini"><br><b>Radial</b></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/samples/ray-mask.jpg" width="100%" alt="Ray mask shown in red in PhotoMini"><br><b>Ray</b></td>
+    <td width="50%" valign="top"><img src="docs/samples/colour-mask.jpg" width="100%" alt="Colour mask shown in red in PhotoMini"><br><b>Colour</b></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/samples/distance-mask.jpg" width="100%" alt="Distance mask shown in red in PhotoMini"><br><b>Distance</b></td>
+    <td width="50%" valign="top"><img src="docs/samples/light-mask.jpg" width="100%" alt="Light mask shown in red in PhotoMini"><br><b>Light</b></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/samples/brush-mask.jpg" width="100%" alt="Brush mask shown in red in PhotoMini"><br><b>Brush</b></td>
+    <td width="50%" valign="top"><img src="docs/samples/lasso-mask.jpg" width="100%" alt="Lasso mask shown in red in PhotoMini"><br><b>Lasso</b></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/samples/shape-mask.jpg" width="100%" alt="Shape mask shown in red in PhotoMini"><br><b>Shape</b></td>
+  </tr>
+</table>
+
+</details>
+
 ## Masking
 
 | Tool | Key | What it does |
@@ -124,6 +188,7 @@ To release: raise the last number of `version` in `package.json` (0.1.1, 0.1.2, 
 - Photos larger than 8192 px on the longest side are scaled down to that size.
 - RAW photos open with the camera's white balance in 8 bits. There are no RAW-only controls.
 - Find sky means the far area joined to the top of the photo, so a distant wall can count as sky.
+- Find subject picks one main thing. Alt-click anything else that should stay in front.
 - Text and shapes are flat. The passport tools cannot judge glasses, expression or lighting.
 - Added `.cube` filters stay until you close the app. Files that are 1D or use a range other than 0 to 1 are not supported.
 - Exported files use sRGB and carry no camera or location data.

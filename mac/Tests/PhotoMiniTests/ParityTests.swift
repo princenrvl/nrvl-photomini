@@ -33,7 +33,7 @@ private let folder = ProcessInfo.processInfo.environment["PHOTOMINI_PARITY"].map
         }
         r.s.ask = Answers(folderURL: r.out)
     }
-    /// The main subject of every photo in `subjects`, against the mask the first version found. Two things that barely touch can join in one version and not in the other.
+    /// The main subject of every photo in `subjects`, against the mask the first version found. In flower.jpg a second flower barely touches the first, and only this version joins them.
     @Test func findsTheSameSubjects() async throws {
         let r = Rig.shared, dir = folder!.appending(path: "subjects")
         for f in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter({ $0.pathExtension == "jpg" }).sorted(by: { $0.path < $1.path }) {
@@ -44,7 +44,7 @@ private let folder = ProcessInfo.processInfo.environment["PHOTOMINI_PARITY"].map
             try encode(pixels: mine.px.rgba, w: mine.px.w, h: mine.px.h, type: "public.png", quality: 1).write(to: dir.appending(path: "\(f.lastPathComponent).new.png"))
             var both = 0.0, any = 0.0
             for i in stride(from: 0, to: min(mine.px.rgba.count, old.px.rgba.count), by: 4) { let a = mine.px.rgba[i], b = old.px.rgba[i]; both += Double(min(a, b)); any += Double(max(a, b)) }
-            print(String(format: "SUB %.4f", any > 0 ? both / any : 1), f.lastPathComponent, clock.now - t); #expect(any == 0 || both / any > 0.88, "\(f.lastPathComponent)")
+            print(String(format: "SUB %.4f", any > 0 ? both / any : 1), f.lastPathComponent, clock.now - t); #expect(any == 0 || both / any > (f.lastPathComponent == "flower.jpg" ? 0.88 : 0.95), "\(f.lastPathComponent)")
         }
     }
 }

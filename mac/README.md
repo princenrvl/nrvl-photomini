@@ -9,3 +9,5 @@ tools/bundle.sh        # builds dist/PhotoMini Native.app, which can live next t
 ```
 
 `tools/parity.mjs` and `ParityTests` compare its pictures and project files with the first version.
+
+Before the first release: `latest-mac.yml` must carry `minimumSystemVersion: 24.0.0` (the system core of macOS 15). Without it the current app would offer this one to Macs that cannot run it.

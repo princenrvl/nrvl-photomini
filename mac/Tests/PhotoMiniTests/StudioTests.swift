@@ -200,8 +200,7 @@ func light(_ c: [Int]) -> Int { c[0] + c[1] + c[2] }
     }
     @Test func masksOnTheProcessorAlone() async throws {
         let before = s.chip
-        defer { s.setChip(before) }
-        s.setChip(.cpu); s.ai = .loading
+        s.chip = .cpu; await s.startAI()
         try await r.open(Data(contentsOf: FIXTURES.appending(path: "coffee.png")), "coffee.png"); try await r.ready()
         #expect(s.chipInfo == "Masking on CPU")
         let start = ContinuousClock.now
@@ -209,6 +208,7 @@ func light(_ c: [Int]) -> Int { c[0] + c[1] + c[2] }
         print("CPU hover", ContinuousClock.now - start)
         await r.click(0.45, 0.45)
         let a = try await r.file(.cutout).solid; #expect(a > 0.005 && a < 0.6, "\(a)")
+        s.chip = before; await s.startAI()
     }
     @Test func opensManyKindsOfFile() async throws {
         for (name, w) in [("cup.heic", 451), ("cup.tiff", 302)] { try await r.open(Data(contentsOf: FIXTURES.appending(path: name)), name); #expect(s.outSize.w == w) }

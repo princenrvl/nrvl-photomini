@@ -35,7 +35,8 @@ jobs:
             dist/PhotoMini-*
             dist/latest*.yml
   mac:
-    runs-on: macos-26
+    runs-on: xcode-27
+    env: { DEVELOPER_DIR: /Applications/Xcode_27.3.app, PHOTOMINI_CHIP: cpu, PHOTOMINI_SHOTS: "${{ github.workspace }}/shots" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -55,38 +56,32 @@ jobs:
           path: |
             mac/dist/PhotoMini-*
             mac/dist/latest-mac.yml
+      - run: mkdir -p shots && swift test --package-path mac
       - uses: actions/upload-artifact@v4
-        with: { name: mac-models, path: mac/Models }
-  # The oldest system PhotoMini supports, on both kinds of Mac.
-  mac-tests:
+        if: always()
+        with: { name: shots-mac, path: shots }
+  # The finished app opens a photo, masks it and saves it on the oldest system it supports, on both kinds of Mac.
+  mac-app:
     needs: mac
     strategy:
       fail-fast: false
       matrix: { os: [macos-15, macos-15-intel] }
     runs-on: ${{ matrix.os }}
-    env: { PHOTOMINI_CHIP: cpu, PHOTOMINI_SHOTS: "${{ github.workspace }}/shots" }
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - uses: actions/download-artifact@v5
-        with: { name: mac-models, path: mac/Models }
       - uses: actions/download-artifact@v5
         with: { name: installers-mac, path: files }
-      # The finished app has to start and stay open here.
       - run: |
           ditto -x -k files/PhotoMini-*-mac.zip app
-          app/PhotoMini.app/Contents/MacOS/PhotoMini & sleep 25
-          kill -0 $! && kill $!
-      - run: mkdir -p shots && swift test --package-path mac
+          PHOTOMINI_OPEN="$PWD/test/fixtures/coffee.png" PHOTOMINI_CHECK="$PWD/cutout.png" app/PhotoMini.app/Contents/MacOS/PhotoMini
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "shots-${{ matrix.os }}", path: shots }
+        with: { name: "cutout-${{ matrix.os }}", path: cutout.png }
   # A v* tag becomes a draft release with its changelog section as notes. Publishing it is a human decision.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, mac, mac-tests]
+    needs: [windows, mac, mac-app]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ github.ref_name }}" }

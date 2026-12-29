@@ -25,8 +25,24 @@ import SwiftUI
         ready = true
         studio.offerKept()
         if let waiting { open(waiting) } else if let file = ProcessInfo.processInfo.environment["PHOTOMINI_OPEN"] { open(URL(filePath: file)) }
-        Task { await studio.startAI() }
+        Task {
+            await studio.startAI()
+            if let out = ProcessInfo.processInfo.environment["PHOTOMINI_CHECK"] { await check(savingTo: out) }
+        }
         Task { while true { await studio.checkForUpdate(asked: false); try? await Task.sleep(for: .seconds(6 * 3600)) } }
+    }
+    /// The release build runs this on the oldest system: masks the middle of the opened photo, saves the cutout and quits.
+    private func check(savingTo out: String) async {
+        for _ in 0..<2400 where studio.photo == nil || studio.ai == .loading || studio.ai == .reading { try? await Task.sleep(for: .milliseconds(50)) }
+        guard let photo = studio.photo, studio.ai == .ready else { print("check: masking is not ready"); exit(1) }
+        let p = studio.toScreen(Point(photo.w / 2, photo.h / 2))
+        studio.pointerMoved(p); studio.pointerDown(p); studio.pointerUp(p)
+        await studio.settled()
+        studio.result = .cutout
+        guard let file = try? await studio.makeFile(nil, nil, .png), let px = try? decode(file, "check.png"), (try? file.write(to: URL(filePath: out))) != nil else { print("check: could not save"); exit(1) }
+        let share = stride(from: 3, to: px.rgba.count, by: 4).reduce(0) { $0 + (px.rgba[$1] > 127 ? 1 : 0) } * 100 / (px.w * px.h)
+        print("check: masked \(share)% on \(studio.running.rawValue)")
+        exit((5...80).contains(share) ? 0 : 1)
     }
     private func open(_ url: URL) { Task { await studio.open(url) } }
     func application(_: NSApplication, open urls: [URL]) { if let u = urls.first { if ready { open(u) } else { waiting = u } } }

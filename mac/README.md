@@ -1,6 +1,6 @@
 # PhotoMini for Mac, native
 
-The same app as in the folder above, written in Swift with SwiftUI, Metal and Core ML. It needs macOS 15 or newer. Its download is built here; the Windows one is built from the folder above.
+The same app as in the folder above, written in Swift with SwiftUI, Metal and Core ML. It needs macOS 15 or newer, and Xcode 27 to build. Its download is built here; the Windows one is built from the folder above.
 
 ```
 tools/models.sh        # once: converts the models (needs Python 3)

@@ -18,15 +18,40 @@ void main() {
   result = vec4(mix(from, c, texture(mask, uv).a) * p.a, p.a);
 }`;
 
-let gpu, software = false;
+// Lens blur. Samples lie on a disc, bright spots weigh more so they open into circles, and anything outside the mask is
+// left out so the subject does not smear into its background.
+const LENS = `#version 300 es
+precision highp float;
+uniform sampler2D photo, mask; uniform vec2 size; uniform float radius;
+in vec2 uv; out vec4 result;
+void main() {
+  float here = texture(mask, uv).a, r = radius * here;
+  vec3 sum = vec3(0); float all = 0.;
+  float lod = max(0., log2(r * ${(1.8 / Math.sqrt(160)).toFixed(4)}));
+  for (int i = 0; i < 160; i++) {
+    float f = (float(i) + .5) / 160., a = float(i) * 2.39996323;
+    vec2 at = uv + vec2(cos(a), sin(a)) * sqrt(f) * r / size;
+    vec4 c = textureLod(photo, at, lod);
+    if (c.a == 0.) continue;
+    c.rgb /= c.a;
+    float bright = dot(c.rgb, vec3(.2126, .7152, .0722)), w = (1. + 30. * pow(bright, 6.)) * (textureLod(mask, at, 0.).a * .98 + .02) * c.a;
+    sum += c.rgb * w; all += w;
+  }
+  vec4 own = texture(photo, uv);
+  float shown = smoothstep(0., .22, here) * own.a;
+  result = vec4((all > 0. ? sum / all : own.rgb) * shown, shown);
+}`;
+
+let gpu, lensGpu, software = false;
 export const useSoftware = value => { software = value; };
 const context = (w, h, options) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d', options); };
 
-function start() {
-  const canvas = document.createElement('canvas'), gl = canvas.getContext('webgl2', { antialias: false, depth: false });
+// A canvas with one program that covers all of it. Returns null when this computer has no WebGL.
+export function screen(fragment, options) {
+  const canvas = document.createElement('canvas'), gl = canvas.getContext('webgl2', { antialias: false, depth: false, ...options });
   if (!gl) return null;
   const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
+  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]]) {
     const s = gl.createShader(type);
     gl.shaderSource(s, source);
     gl.compileShader(s);
@@ -41,6 +66,12 @@ function start() {
   gl.enableVertexAttribArray(place);
   gl.vertexAttribPointer(place, 2, gl.FLOAT, false, 0, 0);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  return { canvas, gl, program, at: name => gl.getUniformLocation(program, name) };
+}
+function start() {
+  const made = screen(FRAGMENT);
+  if (!made) return null;
+  const { canvas, gl, program } = made;
   const names = ['photo', 'mask', 'soft', 'table'];
   names.forEach((name, unit) => {
     const type = name === 'table' ? gl.TEXTURE_3D : gl.TEXTURE_2D;
@@ -114,4 +145,54 @@ function onCpu(photo, mask, soft, m, w, h, amount, coloured) {
   const out = context(w, h);
   out.putImageData(image, 0, 0);
   return out.canvas;
+}
+
+// Puts a picture into texture `unit`, with smaller copies when `levels` is set.
+export function texture(gl, unit, image, levels) {
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  const made = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, made);
+  for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, levels ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+  if (levels) gl.generateMipmap(gl.TEXTURE_2D);
+  return made;
+}
+
+// Draws a lens blur of `radius` pixels over `out`, stronger where `mask` is more solid.
+export function lensBlur(out, source, mask, radius) {
+  const { width, height } = source;
+  if (lensGpu === undefined || lensGpu?.gl.isContextLost()) lensGpu = screen(LENS);
+  const fast = lensGpu && !software, k = Math.min(1, (fast ? 3072 : 420) / Math.max(width, height)), w = Math.max(1, Math.round(width * k)), h = Math.max(1, Math.round(height * k));
+  const small = image => { const c = context(w, h, { willReadFrequently: !fast }); c.imageSmoothingQuality = 'high'; if (image) c.drawImage(image, 0, 0, w, h); else c.fillRect(0, 0, w, h); return c; };
+  const photo = small(source), area = small(mask);
+  out.save();
+  out.imageSmoothingQuality = 'high';
+  if (fast) {
+    const { canvas, gl, at } = lensGpu;
+    canvas.width = w; canvas.height = h;
+    gl.viewport(0, 0, w, h);
+    const used = [texture(gl, 0, photo.canvas, true), texture(gl, 1, area.canvas)];
+    gl.uniform1i(at('photo'), 0); gl.uniform1i(at('mask'), 1);
+    gl.uniform2f(at('size'), w, h); gl.uniform1f(at('radius'), radius * k);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    out.drawImage(canvas, 0, 0, width, height);
+    used.forEach(t => gl.deleteTexture(t));
+  } else {
+    const image = photo.getImageData(0, 0, w, h), p = image.data.slice(), a = area.getImageData(0, 0, w, h).data, spots = Array.from({ length: 60 }, (_, i) => [Math.cos(i * 2.39996323) * Math.sqrt((i + 0.5) / 60), Math.sin(i * 2.39996323) * Math.sqrt((i + 0.5) / 60)]);
+    const heavy = Float32Array.from({ length: w * h }, (_, i) => (1 + 30 * ((p[i * 4] * 0.2126 + p[i * 4 + 1] * 0.7152 + p[i * 4 + 2] * 0.0722) / 255) ** 6) * (a[i * 4 + 3] / 255 * 0.98 + 0.02) * p[i * 4 + 3]);
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+      const here = a[i * 4 + 3] / 255, r = radius * k * here, t = Math.min(1, here / 0.22);
+      if (here) {
+        let all = 0, r0 = 0, g0 = 0, b0 = 0;
+        for (const [sx, sy] of spots) { const j = Math.min(h - 1, Math.max(0, Math.round(y + sy * r))) * w + Math.min(w - 1, Math.max(0, Math.round(x + sx * r))), v = heavy[j]; all += v; r0 += p[j * 4] * v; g0 += p[j * 4 + 1] * v; b0 += p[j * 4 + 2] * v; }
+        if (all) { image.data[i * 4] = r0 / all; image.data[i * 4 + 1] = g0 / all; image.data[i * 4 + 2] = b0 / all; }
+      }
+      image.data[i * 4 + 3] = p[i * 4 + 3] * t * t * (3 - 2 * t);
+    }
+    photo.putImageData(image, 0, 0);
+    out.drawImage(photo.canvas, 0, 0, width, height);
+  }
+  out.restore();
 }

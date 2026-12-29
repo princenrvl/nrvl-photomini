@@ -2,14 +2,14 @@
 // Every adjustment and filter is baked into one 3D table, so any mix of them costs the same to draw.
 
 export const NEUTRAL = {
-  brightness: 0, contrast: 0, highlights: 0, shadows: 0, warmth: 0, tint: 0, saturation: 0, vibrance: 0, hue: 0, sharpness: 0, blur: 0,
+  brightness: 0, contrast: 0, highlights: 0, shadows: 0, warmth: 0, tint: 0, saturation: 0, vibrance: 0, hue: 0, sharpness: 0, blur: 0, bokeh: 0,
   curves: null, mixer: null,
   wash: 0, washColour: '#c2203a', look: null, lookAmount: 100, picture: null, pictureAmount: 100, blend: 'screen', place: 'cover',
   solid: 0, solidColour: '#f4f4f2',
 };
 const TONES = ['brightness', 'contrast', 'highlights', 'shadows', 'warmth', 'tint', 'saturation', 'vibrance', 'hue', 'curves', 'mixer', 'wash'];
 export const changesColour = m => TONES.some(k => m[k]) || Boolean(m.look && m.lookAmount);
-export const hasLook = m => changesColour(m) || Boolean(m.sharpness || m.blur || m.solid || (m.picture && m.pictureAmount));
+export const hasLook = m => changesColour(m) || Boolean(m.sharpness || m.blur || m.bokeh || m.solid || (m.picture && m.pictureAmount));
 
 const clamp = v => (v < 0 ? 0 : v > 1 ? 1 : v);
 const mix = (a, b, t) => a + (b - a) * t;

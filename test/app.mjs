@@ -1,5 +1,5 @@
 // Drives the real app with real mouse input over the DevTools protocol.
-// Used by smoke.mjs and features.mjs: node test/<file> [path to packaged binary] [--shots folder] [--device cpu] [--port 9333]
+// Used by smoke.mjs, features.mjs and tools.mjs: node test/<file> [path to packaged binary] [--shots folder] [--device cpu] [--port 9333]
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';

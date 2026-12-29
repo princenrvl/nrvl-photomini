@@ -29,6 +29,7 @@
 
 <main>
   <nav id="tools" aria-label="Masking tools">
+    <button data-tool="move" title="Move around the photo (M)"><svg viewBox="0 0 20 20"><path d="M10 2v16M2 10h16M7.5 4.5L10 2l2.5 2.5M7.5 15.5L10 18l2.5-2.5M4.5 7.5L2 10l2.5 2.5M15.5 7.5L18 10l-2.5 2.5"/></svg>Move</button>
     <button data-tool="smart" title="Smart (V)"><svg viewBox="0 0 20 20"><path d="M4 3l12 5.5-5 2-2 5z"/></svg>Smart</button>
     <button data-tool="brush" title="Brush (B)"><svg viewBox="0 0 20 20"><path d="M17 3L8.5 11.5M8.5 11.5c-2-1-4 .5-4 2.5 0 1.5-1 2.5-2 2.5 3 1.5 7 .5 7-2.5 0-1-.5-2-1-2.5z"/></svg>Brush</button>
     <button data-tool="lasso" title="Lasso (L)"><svg viewBox="0 0 20 20"><path d="M6 13C3 12 2 10 2.5 8 3.5 4.5 7 3 11 3.5s7 3 6.5 6-5 5-9 4.5c-2.5-.5-4 1-2.5 3"/></svg>Lasso</button>
@@ -37,18 +38,25 @@
     <button data-tool="linear" title="Linear (G)"><svg viewBox="0 0 20 20"><path d="M3 4h14M3 8h14M3 12h8M3 16h3M15 12h2M10 16h1M16 16h1"/></svg>Linear</button>
     <button data-tool="radial" title="Radial (O)"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.5"/><circle cx="10" cy="10" r="7.5" stroke-dasharray="2.4 3"/></svg>Radial</button>
     <button data-tool="ray" title="Ray (Y)"><svg viewBox="0 0 20 20"><path d="M16.5 3.5L3 9M16.5 3.5L4.5 14M16.5 3.5L10 17"/></svg>Ray</button>
+    <button data-tool="lamp" title="Movable light (I)"><svg viewBox="0 0 20 20"><path d="M7.5 14.5c0-2-2.5-3-2.5-6.500a5 5 0 0 1 10 0c0 3.500-2.500 4.500-2.500 6.500zM8 17.500h4"/></svg>Light</button>
     <button data-tool="text" title="Text (T)"><svg viewBox="0 0 20 20"><path d="M4 6V4h12v2M10 4v12M7.5 16h5"/></svg>Text</button>
     <button data-tool="edges" title="Hair and soft edges (H)"><svg viewBox="0 0 20 20"><path d="M3 17c0-7 2-12 7-14M7 17c0-5 1-9 5-12M11 17c0-4 1-7 5-9M15 17c0-2 .5-4 2-5"/></svg>Hair</button>
     <button data-tool="heal" title="Heal spots (J)"><svg viewBox="0 0 20 20"><rect x="1.5" y="6.5" width="17" height="7" rx="3.5" transform="rotate(-45 10 10)"/><path d="M9 9l2 2M11 9l-2 2"/></svg>Heal</button>
+    <button data-tool="erase" title="Erase an object (X)"><svg viewBox="0 0 20 20"><path d="M11.500 3.500l5 5-7.500 7.500H6l-3-3zM7 8l5 5M9 16h8"/></svg>Erase</button>
   </nav>
   <div id="stage">
     <canvas id="view" role="img" aria-label="Your photo"></canvas>
     <div id="chip" aria-hidden="true" hidden></div>
+    <div id="look">
+      <button id="history-button" popovertarget="history">History</button><button id="wipe" aria-pressed="false" title="Drag a line across the photo to compare">Before / after</button>
+      <button id="zoom-out" title="Zoom out (Ctrl or ⌘ and −)" aria-label="Zoom out">−</button><button id="zoom" title="Show every pixel at 100%"></button><button id="zoom-in" title="Zoom in (Ctrl or ⌘ and +)" aria-label="Zoom in">+</button><button id="fit" title="Fit the photo in the window (Ctrl or ⌘ and 0)">Fit</button>
+    </div>
+    <div id="lesson" role="status" hidden><h2></h2><p id="lesson-step" class="quiet"></p><p id="lesson-text"></p><div class="group"><button id="lesson-more" class="main">More lessons</button><button id="lesson-end">Stop</button></div></div>
     <div id="welcome">
       <img src="../build/icon.svg" alt="" width="168" height="168">
       <h2>Point at it. It’s masked.</h2>
       <p>Drop a photo here, paste one, or open a file. It never leaves this computer.</p>
-      <button id="open2" class="main">Open a photo</button>
+      <div class="group"><button id="open2" class="main">Open a photo</button><button id="teach2">Teach me</button></div>
       <p class="quiet">JPEG, PNG, WebP, AVIF, HEIC, TIFF, GIF, BMP, SVG and camera RAW, up to 8K</p>
     </div>
   </div>
@@ -70,6 +78,7 @@
       <label>Tint<input type="range" data-adjust="tint" min="-100" max="100" value="0"></label>
       <label>Sharpness<input type="range" data-adjust="sharpness" min="-100" max="100" value="0"></label>
       <label>Blur<input type="range" data-adjust="blur" min="0" max="100" value="0"></label>
+      <label title="Lens blur that turns bright spots into soft discs">Bokeh<input type="range" data-adjust="bokeh" min="0" max="100" value="0"></label>
       <label><span>Colour film <input type="color" data-adjust="washColour" value="#c2203a" aria-label="Film colour"></span><input type="range" data-adjust="wash" min="0" max="100" value="0" aria-label="Colour film strength"></label>
       <label><span>Solid colour <input type="color" data-adjust="solidColour" value="#f4f4f2" aria-label="Solid colour"></span><input type="range" data-adjust="solid" min="0" max="100" value="0" aria-label="Solid colour strength"></label>
     </div></details>
@@ -88,7 +97,7 @@
         <label>Strength<input type="range" data-adjust="lookAmount" min="0" max="100" value="100"></label>
       </div>
       <div id="looks"></div>
-      <button id="add-lut" class="wide">Add a .cube LUT</button>
+      <div class="group"><button id="match" class="wide" title="Gives this photo the colours and mood of another one">Match a photo</button><button id="add-lut" title="Add a .cube LUT file">Add LUT</button></div>
     </details>
     <details><summary>Second photo</summary>
       <button id="add-picture" class="wide">Blend in a photo</button>
@@ -104,7 +113,8 @@
 <div id="panel">
   <section data-for="mask">
     <div class="row">
-      <div class="group" data-opt="smart"><span>Pick</span><div class="seg" data-set="reach"><button data-value="auto">Auto</button><button data-value="part">Part</button><button data-value="object">Object</button><button data-value="background">Background</button><button data-value="named" title="Hover over hair, skin, clothes or sky">By name</button></div><button popovertarget="find">Find…</button></div>
+      <div class="group" data-opt="smart"><span>Pick</span><div class="seg" data-set="reach"><button data-value="auto">Auto</button><button data-value="part">Part</button><button data-value="object">Object</button><button data-value="background">Background</button><button data-value="named" title="Hover over hair, skin, clothes or sky">By name</button></div><button popovertarget="find" id="ideas-button">Mask ideas</button></div>
+      <div class="group" data-opt="erase"><button id="erase-mask" title="Erases everything inside the selected mask">Erase the masked area</button></div>
       <div class="group" data-opt="shape"><span>Shape</span><div class="seg" data-set="shape"><button data-value="rect">Rectangle</button><button data-value="ellipse">Ellipse</button></div></div>
       <div class="group" data-opt="brush edges heal"><label>Size <input type="range" id="size" min="1" max="100" value="22"></label></div><div class="group" data-opt="brush"><label>Softness <input type="range" id="softness" min="0" max="100" value="30"></label><label>Strength <input type="range" id="strength" min="5" max="100" value="100"></label></div>
       <div class="group" data-opt="radial"><label>Feather <input type="range" id="feather" min="0" max="100" value="70"></label></div>
@@ -124,7 +134,7 @@
   </section>
   <section data-for="crop"><div class="row">
     <div class="group"><span>Shape</span><div class="seg" data-set="ratio"><button data-value="free">Free</button><button data-value="original">Original</button><button data-value="1:1">1:1</button><button data-value="4:5">4:5</button><button data-value="3:2">3:2</button><button data-value="16:9">16:9</button><button data-value="9:16">9:16</button></div></div>
-    <div class="group end"><output id="crop-size"></output><button id="uncrop">Reset crop</button></div>
+    <div class="group end"><output id="crop-size"></output><button id="print-sheet">Print sheet…</button><button id="uncrop">Reset crop</button></div>
   </div><div class="row">
     <div class="group"><label>Ready size <select id="ready"></select></label></div>
     <div class="group"><label>Straighten <input type="range" data-level="angle" min="-45" max="45" step="0.1" value="0"></label><label>Tilt up <input type="range" data-level="vertical" min="-100" max="100" value="0"></label><label>Tilt side <input type="range" data-level="horizontal" min="-100" max="100" value="0"></label></div>
@@ -165,6 +175,8 @@
   <button data-style="behind">Text behind<small>Big words between the subject and the background</small></button>
   <button data-style="sticker">Sticker or logo<small>Places a picture you can move, size and put behind</small></button>
   <button data-style="depth">Distance blur<small>Blurs what is far away, like a fast lens</small></button>
+  <button data-style="bokeh">Bokeh<small>Soft discs of light behind the subjects</small></button>
+  <button data-style="match">Match a photo<small>Copies the colours and mood of a picture you like</small></button>
   <button data-style="fog">Fog<small>Pale haze that grows with distance</small></button>
   <button data-style="vignette">Vignette<small>Darker corners you can move and resize</small></button>
   <h3>My styles</h3>
@@ -172,8 +184,8 @@
   <div class="group"><input type="text" id="style-name" maxlength="40" placeholder="Name this look" aria-label="Style name"><button id="save-style">Save look</button></div>
   <button id="open-style">Open a style file…</button>
 </div>
-<div id="find" popover><p>Find and mask</p><div class="seg stack">
-  <button data-find="subject">Main subject</button><button data-find="background">Background</button><button data-find="sky">Sky</button><button data-find="person">Person</button><button data-find="face">Face</button><button data-find="hair">Hair</button><button data-find="skin">Skin</button><button data-find="clothes">Clothes</button>
+<div id="find" popover><p>Point at one to see it on your photo. Click to mask it.</p><div id="ideas">
+  <button data-find="subject">Main subject</button><button data-find="subjects">All subjects</button><button data-find="background">Background</button><button data-find="sky">Sky</button><button data-find="person">Person</button><button data-find="face">Face</button><button data-find="hair">Hair</button><button data-find="skin">Skin</button><button data-find="clothes">Clothes</button><button data-idea="light 0 0.33">Shadows</button><button data-idea="light 0.67 1">Highlights</button><button data-idea="depth 0.67 1">Near</button><button data-idea="depth 0 0.33">Far</button>
 </div></div>
 <div id="combine" popover><p>Combine this mask with</p><select id="other" aria-label="Other mask"></select><div class="seg stack">
   <button data-combine="add">Add it<small>Both areas together</small></button><button data-combine="sub">Subtract it<small>This mask without the other</small></button><button data-combine="and">Overlap only<small>Where both masks meet</small></button>
@@ -181,8 +193,16 @@
 <div id="more" popover><div class="seg stack">
   <button id="save-project">Save project<small>Photo, masks and settings in one file</small></button>
   <button id="copy">Copy picture<small>Paste it into another app</small></button>
+  <button id="moving-open">Moving photo…<small>A short video with gentle depth</small></button>
+  <button id="teach">Teach me<small>Short lessons on your own photo</small></button>
   <button id="many">Edit many photos…<small>Same look, size and format for all of them</small></button>
 </div></div>
+<div id="history" popover><p>Click a step to go back to it</p><div id="steps" class="seg stack"></div></div>
+<div id="lessons" popover><p>Learn by doing, about a minute each</p><div class="seg stack"></div></div>
+<dialog id="moving"><h2>Moving photo</h2><div id="moving-view"></div>
+  <div class="row"><div class="seg"><button data-move="sway">Sway</button><button data-move="circle">Circle</button><button data-move="push">Push in</button></div><div class="seg"><button data-seconds="4">4 s</button><button data-seconds="6">6 s</button><button data-seconds="10">10 s</button></div><label>Strength <input type="range" id="move-strength" min="10" max="100" value="45"></label></div>
+  <progress id="moving-bar" value="0" max="1" hidden></progress><div class="group"><button id="save-moving" class="main">Save video</button><button id="close-moving">Close</button></div></dialog>
+<dialog id="sheet"><h2>Print sheet</h2><canvas id="sheet-view" role="img" aria-label="Preview of the print sheet"></canvas><p id="sheet-note"></p><div class="group"><label>Paper <select id="paper"></select></label><button id="save-sheet" class="main">Save sheet</button><button id="close-sheet">Close</button></div></dialog>
 <dialog id="batch"><h2 id="batch-title"></h2><progress id="batch-bar" value="0" max="1"></progress><p id="batch-note"></p><div class="group"><button id="batch-stop">Stop</button></div></dialog>
 <div id="devices" popover><p>Mask on</p><div class="seg stack" data-set="device">
   <button data-value="auto">Auto<small>Picks the fastest chip</small></button>

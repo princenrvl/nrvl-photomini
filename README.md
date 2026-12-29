@@ -37,6 +37,10 @@
 | ![Two linear masks with their handles, Silver theme](docs/linear.jpg) | ![A photo inside stacked letters, Amberlith theme](docs/poster.jpg) |
 | **Filters for each kind of photo** | **Text behind the subject** |
 | ![Landscape filters with live previews, Lightbox theme](docs/filters.jpg) | ![Large letters standing behind a cat, Silver theme](docs/behind.jpg) |
+| **Bokeh behind the subject** | **Erase** |
+| ![Lights behind a rocket turned into soft discs](docs/bokeh.jpg) | ![Two buffalo after the egret was erased](docs/erase.jpg) |
+| **A light you can drag** | **Match a photo** |
+| ![A light held over the left buffalo](docs/lamp.jpg) | ![Buffalo with the colours of a night photo](docs/match.jpg) |
 
 ## Sample work
 
@@ -106,6 +110,7 @@ Click any picture below to see its mask in the app.
 
 | Tool | Key | What it does |
 | --- | --- | --- |
+| Move | M | Look around. Drag to move, scroll to zoom. Nothing gets masked. |
 | Smart | V | Hover to preview, click to mask, drag a box around tricky things. Right-click switches between part, object, background and by name. |
 | Brush | B | Paint a mask. `[` and `]` change the size. |
 | Lasso | L | Draw around an area. |
@@ -114,28 +119,34 @@ Click any picture below to see its mask in the app.
 | Linear | G | Drag from full effect to none, for skies and foregrounds. |
 | Radial | O | Drag outwards from the centre, for spotlights and faces. |
 | Ray | Y | Drag from a light source along its beam. |
+| Light | I | Press to switch on a light, then drag it. Near things brighten more than far ones. |
 | Text | T | Drag a box, then type. The letters become the mask. |
 | Hair | H | Brush over hair, fur or soft edges, and it finds the strands. |
 | Heal | J | Click or brush a spot to remove it. |
+| Erase | X | Click a thing, or draw around it, and it disappears. |
 
 - **By name:** hover to see hair, face, skin, clothes or sky named, or choose one from Find.
+- **Mask ideas:** ready-made masks for your photo, such as subjects, sky, shadows and far away. Point at one to see it.
 - **Combine masks:** add one mask to another, take it away, or keep only where they overlap.
-- **Behind subject:** keeps the subject in front of whatever the mask adds, such as text.
+- **Behind subject:** keeps the subjects in front of whatever the mask adds, such as text.
 
-Shapes, gradients, rays and text keep handles, so you can move them later. Hold Alt to remove instead of add. Pinch or use the mouse wheel to zoom, hold Space to pan.
+Shapes, gradients, rays and text keep handles, so you can move them later. Hold Alt to remove instead of add. Pinch, use the mouse wheel or the − and + buttons to zoom, hold Space to pan, and press Fit to see the whole photo.
+
+**New to masking?** Open More, then Teach me. Six short lessons cover linear, radial, smart, light and other masks on your own photo.
 
 ## Light, colour and blending
 
 Every mask carries its own edits, and you can stack as many masks as you like. Choose Whole photo to edit everything at once.
 
-- **Light and colour:** brightness, contrast, highlights, shadows, saturation, vibrance, hue, warmth, tint, sharpness, blur, and a film or solid of any colour. Double-click a slider to reset it.
+- **Light and colour:** brightness, contrast, highlights, shadows, saturation, vibrance, hue, warmth, tint, sharpness, blur, bokeh, and a film or solid of any colour. Double-click a slider to reset it.
 - **Curves and colour mixer:** curves for all colours or red, green and blue alone. The mixer changes hue, saturation and lightness of eight colours.
 - **Filters:** 56 built in, grouped for portraits, landscapes, city and night, film, and black and white, with a strength slider. Add any 3D `.cube` LUT by button or by dropping it on the window.
+- **Match a photo:** copies the colours and mood of another picture.
 - **Second photo:** blend another picture into a mask, for double exposures or a new sky.
-- **Quick styles:** ten, such as Double exposure, text behind the subject, background blur by distance, and fog. Each builds ordinary masks that you can keep changing. Save your own and share them as small files.
+- **Quick styles:** twelve, such as Double exposure, text behind the subject, bokeh, background blur by distance, and fog. Each builds ordinary masks that you can keep changing. Save your own and share them as small files.
 - **Background:** transparent, one colour, a gradient, your own photo or blur, with a soft shadow.
 
-Hold Compare, or the `\` key, to see the original.
+Hold Compare, or the `\` key, to see the original. Before / after gives you a slider between the two. History lists every step, and a click takes you back to it.
 
 ## Crop and ready sizes
 
@@ -143,12 +154,13 @@ Straighten, tilt, turn and flip. Ready sizes keep the subject in the frame:
 
 - **Social:** Instagram, Stories, YouTube and others.
 - **Indian documents:** passport (630 × 810), OCI card, visa and e-Visa. PhotoMini places the head, sets the exact pixels and stays under the KB limit. Each size names its official source, read in December 2026. Rules change, so check them before you apply. They do not allow retouched photos.
-- **Print:** 35 × 45 mm and 51 × 51 mm at 300 dpi.
+- **Print:** 35 × 45 mm and 51 × 51 mm at 300 dpi. Print sheet puts several on 4 × 6 inch or A4 paper, with lines to cut along.
 
 ## Everyday use
 
 - **Projects:** save a `.photomini` file and carry on later with every mask still editable. After a crash, PhotoMini offers your unsaved work back.
 - **Many photos:** copy the current edits onto a whole set. Masks found by the app are found again in each photo.
+- **Moving photo:** saves a 4 to 10 second video in which the subject and the background shift gently.
 - **Copy and paste:** paste a photo in, and copy the result out.
 - **Camera RAW:** opens CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2, PEF and SRW. Tested with files from Canon (CR3), Nikon (NEF) and Sony (ARW).
 
@@ -179,7 +191,7 @@ npm run models   # downloads the 124 MB of models, checked by SHA-256
 npm start
 ```
 
-`npm test` runs the unit tests, `npm run smoke` and `npm run features` drive the real app, and `npm run dist` builds installers.
+`npm test` runs the unit tests, `npm run smoke`, `npm run features` and `npm run tools` drive the real app, and `npm run dist` builds installers.
 
 To release: raise the last number of `version` in `package.json` (0.1.1, 0.1.2, 0.1.3), add notes to `CHANGELOG.md`, and push a matching `v` tag. GitHub Actions tests both systems and prepares a draft release with those notes. Publish it when you are happy with it.
 
@@ -188,7 +200,9 @@ To release: raise the last number of `version` in `package.json` (0.1.1, 0.1.2, 
 - Photos larger than 8192 px on the longest side are scaled down to that size.
 - RAW photos open with the camera's white balance in 8 bits. There are no RAW-only controls.
 - Find sky means the far area joined to the top of the photo, so a distant wall can count as sky.
-- Find subject picks one main thing. Alt-click anything else that should stay in front.
+- All subjects can miss a small thing or include a bush close by. Click to add, Alt-click to take away.
+- Erase copies what is around the gap. Small things and plain backgrounds work best; a large thing on a busy background leaves traces.
+- Moving photo shows some stretching around the subject at full strength.
 - Text and shapes are flat. The passport tools cannot judge glasses, expression or lighting.
 - Added `.cube` filters stay until you close the app. Files that are 1D or use a range other than 0 to 1 are not supported.
 - Exported files use sRGB and carry no camera or location data.

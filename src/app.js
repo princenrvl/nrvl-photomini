@@ -1,8 +1,11 @@
-import { grade } from './grade.mjs';
+import { grade, lensBlur } from './grade.mjs';
 import { GROUPS, HUES, LOOKS, NEUTRAL, changesColour, curveTable, hasLook, narrow, parseCube, sample as readTable, unpackLooks, widen } from './looks.mjs';
-import { bounds, centredCrop, cleanLogits, dragCrop, isBackdrop, outputSize, pickColour, resample, toAlpha } from './mask.mjs';
-import { EMPTY, FRESH, flatten, fromStyle, pack, readDoc, readStyle, readView, toStyle, unpack } from './project.mjs';
-import { SIZES, cropAround, frameHead, sizeById } from './sizes.mjs';
+import { bounds, centredCrop, cleanLogits, dragCrop, isBackdrop, isGround, outputSize, pickColour, resample, standouts, toAlpha } from './mask.mjs';
+import { matchTable } from './match.mjs';
+import { motion, record } from './motion.mjs';
+import { lampLight } from './pixels.mjs';
+import { EMPTY, FRESH, describe, flatten, fromStyle, pack, readDoc, readStyle, readView, toStyle, unpack } from './project.mjs';
+import { PAPERS, SIZES, cropAround, frameHead, sheetLayout, sizeById } from './sizes.mjs';
 import { LEVEL, apply, frameSize, invert as inverse, isLevel, matrixOf, times, warp } from './warp.mjs';
 
 const { desktop } = window;
@@ -25,7 +28,7 @@ let photo = null; // { img, w, h, name, type, bytes, source, proxy, small }
 let doc = FRESH, before = null, past = [], future = []; // `before` holds the document while a slider or handle moves
 let cam = { s: 1, x: 0, y: 0 };
 let hover = null, live = null, drag = null, pointer = null, cropDraft = null, encoded = null;
-let coverage = null, comparing = false;
+let coverage = null, comparing = false, wipe = null; // `wipe` is where the before and after line stands, from 0 to 1
 
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 const frame = () => frameSize(doc.level, photo.w, photo.h);
@@ -101,6 +104,26 @@ function step(from, to) {
   refresh();
 }
 const undo = () => step(past, future), redo = () => step(future, past);
+const steps = () => [...past, before ?? doc, ...future.toReversed()];
+function jump(i) {
+  if (drag || before) return;
+  const all = steps();
+  past = all.slice(0, i); doc = all[i]; future = all.slice(i + 1).reverse();
+  hover = null;
+  refresh();
+}
+function showHistory() {
+  const all = steps();
+  $('#steps').replaceChildren(...all.map((d, i) => {
+    const b = document.createElement('button');
+    b.textContent = i ? describe(all[i - 1], d) : 'Opened photo';
+    b.className = i > past.length ? 'later' : '';
+    b.setAttribute('aria-pressed', i === past.length);
+    b.onclick = () => jump(i);
+    return b;
+  }));
+  $('#steps').children[past.length].scrollIntoView({ block: 'nearest' });
+}
 
 // ---------- Mask drawing ----------
 // Draws one edit into a mask layer whose context already maps photo pixels to layer pixels at `scale`.
@@ -193,7 +216,8 @@ function drawOp(c, op, scale, deep = 0) {
     c.beginPath();
     c.arc(0, 0, 1, 0, 7);
     c.fill();
-  } else if (op.kind === 'ray') {
+  } else if (op.kind === 'lamp') { if (op.image) c.drawImage(op.image, 0, 0, photo.w, photo.h); }
+  else if (op.kind === 'ray') {
     const length = Math.hypot(op.b.x - op.a.x, op.b.y - op.a.y);
     c.filter = `blur(${length * 0.03 * scale}px)`;
     c.translate(op.a.x, op.a.y);
@@ -279,7 +303,7 @@ function drawPhoto(c, at) {
 function graded(w, h, at, extra) {
   const key = [photo, at.s, at.x, at.y, comparing, ...doc.masks.flatMap(m => [m, ...m.ops.flatMap(identity)]), ...doc.heals];
   if (extra) key.push({}); // a new object never matches, so a moving stroke always repaints
-  return cached('graded', w, h, key, c => {
+  return cached(comparing ? 'original' : 'graded', w, h, key, c => {
     drawPhoto(c, at);
     if (comparing) return;
     doc.masks.forEach((m, i) => {
@@ -300,6 +324,7 @@ function graded(w, h, at, extra) {
         b.filter = 'none';
         lay(b);
       }
+      if (m.bokeh) lensBlur(c, c.canvas, mask, m.bokeh * 1.3 * unitAt(at));
       if (m.solid) {
         const b = layer('from', w, h);
         b.fillStyle = m.solidColour;
@@ -464,6 +489,7 @@ function draw() {
 }
 function render() {
   const { width: w, height: h } = view, cropping = opt.mode === 'crop';
+  $('#zoom').textContent = `${cam.s < 0.0995 ? (cam.s * 100).toFixed(1) : Math.round(cam.s * 100)}%`;
   const r = cropping ? { x: 0, y: 0, ...frame() } : cropRect();
   const box = [cam.x + r.x * cam.s, cam.y + r.y * cam.s, r.w * cam.s, r.h * cam.s];
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -478,7 +504,7 @@ function render() {
   else compose(ctx, w, h, cam, result, live, (c, w, h, at) => {
     // Film shows where a mask is, until its own colours do.
     const m = targetMask();
-    if (masking && !comparing && !before && (m.ops.length || live) && (opt.result === 'overlay' || (result === 'photo' && !hasLook(m)))) {
+    if (masking && !comparing && wipe === null && !before && (m.ops.length || live) && (opt.result === 'overlay' || (result === 'photo' && !hasLook(m)))) {
       const film = layer('film', w, h);
       film.drawImage(maskLayer(w, h, at, m, live), 0, 0);
       tint(c, film.canvas, 0.55);
@@ -491,7 +517,26 @@ function render() {
       tint(c, t.canvas, 0.45);
     }
   });
-  ctx.restore();
+  if (wipe !== null && !cropping) {
+    const x = box[0] + box[2] * wipe, d = devicePixelRatio;
+    ctx.beginPath();
+    ctx.rect(box[0], box[1], x - box[0], box[3]);
+    ctx.clip();
+    comparing = true;
+    try { compose(ctx, w, h, cam, 'photo'); } finally { comparing = false; }
+    ctx.restore();
+    ctx.beginPath(); ctx.moveTo(x, box[1]); ctx.lineTo(x, box[1] + box[3]);
+    ctx.lineWidth = 4 * d; ctx.strokeStyle = '#0006'; ctx.stroke();
+    ctx.lineWidth = 2 * d; ctx.strokeStyle = '#fff'; ctx.stroke();
+    const y = h / 2;
+    ctx.beginPath(); ctx.arc(x, y, 15 * d, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = d; ctx.strokeStyle = '#0006'; ctx.stroke();
+    ctx.beginPath(); for (const k of [-1, 1]) { ctx.moveTo(x + k * 4 * d, y - 5 * d); ctx.lineTo(x + k * 9 * d, y); ctx.lineTo(x + k * 4 * d, y + 5 * d); } ctx.lineWidth = 2 * d; ctx.strokeStyle = '#222'; ctx.stroke();
+    ctx.font = `600 ${12 * d}px Archivo`; ctx.textBaseline = 'middle';
+    for (const [text, k] of [['Before', -1], ['After', 1]]) {
+      const tw = ctx.measureText(text).width + 14 * d, tx = k < 0 ? x - tw - 10 * d : x + 10 * d, ty = Math.max(0, box[1]) + 10 * d;
+      ctx.fillStyle = '#111c'; ctx.fillRect(tx, ty, tw, 22 * d); ctx.fillStyle = '#fff'; ctx.fillText(text, tx + 7 * d, ty + 11.5 * d);
+    }
+  } else ctx.restore();
   if (cropping) drawCropFrame(cropDraft ?? cropRect());
   if (masking && !comparing) drawGuides();
   if (masking && drag?.box) {
@@ -524,6 +569,7 @@ function drawGuides() {
   const outline = ({ kind, a, b }) => {
     if (kind === 'linear') for (const p of [a, b]) trace(across(p, { x: a.y - b.y, y: b.x - a.x }));
     else if (kind === 'radial') trace(ring(a, Math.abs(b.x - a.x), Math.abs(b.y - a.y)), true);
+    else if (kind === 'lamp') trace(ring(a, Math.hypot(b.x - a.x, b.y - a.y), Math.hypot(b.x - a.x, b.y - a.y)), true);
     else if (kind === 'ray') trace([a, b]);
     else trace([a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }], true);
   };
@@ -574,9 +620,10 @@ function fit() {
 }
 function zoom(factor, at) {
   const s = Math.min(40, Math.max(0.01, cam.s * factor)), k = s / cam.s;
-  cam = { s, x: at.x - (at.x - cam.x) * k, y: at.y - (at.y - cam.y) * k };
+  cam = { s, x: at.x - (at.x - cam.x) * k, y: at.y - (at.y - cam.y) * k, fitted: false };
   draw();
 }
+const zoomBy = factor => { if (photo) zoom(factor, { x: view.width / 2, y: view.height / 2 }); };
 new ResizeObserver(() => {
   const r = view.getBoundingClientRect(), refit = cam.fitted !== false;
   view.width = Math.max(1, Math.round(r.width * devicePixelRatio));
@@ -700,14 +747,14 @@ let looking = false, next = null;
 async function lookAt(p) {
   if (opt.mode !== 'mask' || drag) return;
   if (opt.tool === 'colour') return lookAtColour(p);
-  if (opt.tool !== 'smart' || aiState !== 'ready') return;
+  if (!FINDS.includes(opt.tool) || aiState !== 'ready') return;
   if (looking) { next = p; return; }
   looking = true;
-  const ticket = reading, reach = opt.reach, prompt = { points: [{ x: p.x / photo.w, y: p.y / photo.h }] };
+  const ticket = reading, tool = opt.tool, reach = opt.reach, prompt = { points: [{ x: p.x / photo.w, y: p.y / photo.h }] };
   try {
-    const m = reach === 'named' ? await namedAt(prompt.points[0]) : await findAt(prompt.points[0]);
-    if (ticket === reading && reach === opt.reach && pointer && opt.tool === 'smart' && !drag) {
-      hover = m && (m.named ? { ...m, prompt } : { ...m, prompt, op: quickOp(m), removing: covered(m.logits) > 0.6 });
+    const m = tool === 'erase' ? await findAt(prompt.points[0], true) : reach === 'named' ? await namedAt(prompt.points[0]) : await findAt(prompt.points[0]);
+    if (ticket === reading && reach === opt.reach && pointer && opt.tool === tool && !drag) {
+      hover = tool === 'erase' ? m && { ...m, prompt, op: { ...quickOp(m), outside: false } } : m && (m.named ? { ...m, prompt } : { ...m, prompt, op: quickOp(m), removing: covered(m.logits) > 0.6 });
       showChip();
       draw();
     }
@@ -804,6 +851,7 @@ async function findNamed(name, p = photo) {
   p.found ??= {};
   return once(p.found, name, async () => {
     if (name === 'subject') return findSubject(p);
+    if (name === 'subjects') return findSubjects(p);
     const { map, size, region } = name === 'sky' ? { ...await skyOf(p), region: { x: 0, y: 0, w: 1, h: 1 } } : await (async () => {
       const { maps, ...rest } = await partsOf(p);
       return { ...rest, map: maps[0].map((_, i) => PARTS[name].reduce((a, k) => a + maps[k][i], 0)) };
@@ -829,10 +877,11 @@ async function namedAt(q) {
 async function addFound(name, mode = 'add') {
   const mine = photo;
   try {
-    const op = await busy(`Looking for ${name === 'subject' ? 'the main subject' : name}…`, findNamed(name));
+    const op = await busy(`Looking for ${{ subject: 'the main subject', subjects: 'every subject' }[name] ?? name}…`, findNamed(name));
     if (photo !== mine) return;
     if (!op) return toast(`No ${name} found in this photo.`);
     addOps({ ...op, mode });
+    return true;
   } catch (e) { toast(e.message); }
 }
 
@@ -907,6 +956,63 @@ async function healSpot(stroke) {
   } catch (e) { toast(`Could not heal this spot: ${e.message}`); }
 }
 
+// Takes away whatever `ops` cover and fills the place with what is around it.
+async function erase(ops) {
+  const mine = photo, n = 256, seen = canvas(n, n).getContext('2d', { willReadFrequently: true });
+  seen.setTransform(n / photo.w, 0, 0, n / photo.h, 0, 0);
+  for (const op of ops) drawOp(seen, op, n / Math.max(photo.w, photo.h));
+  const { data } = seen.getImageData(0, 0, n, n), b = bounds(Float32Array.from({ length: n * n }, (_, i) => data[i * 4 + 3] - 20), n);
+  if (!b) return toast('There is nothing marked to erase.');
+  const long = Math.max(b.w * photo.w, b.h * photo.h), a = around({ pts: [{ x: b.x * photo.w, y: b.y * photo.h }, { x: (b.x + b.w) * photo.w, y: (b.y + b.h) * photo.h }] }, long * 0.9 + 40, PROXY);
+  if (!a) return;
+  const [picture, mask] = [a.make(), a.make()];
+  drawPhoto(picture, a.at);
+  mask.setTransform(a.at.s, 0, 0, a.at.s, a.at.x, a.at.y);
+  for (const op of ops) drawOp(mask, op, a.k);
+  try {
+    const bitmaps = await Promise.all([picture, mask].map(c => createImageBitmap(c.canvas)));
+    const image = await busy('Erasing…', inHelper('pixel-worker.js', { job: 'fill', photo: bitmaps[0], mask: bitmaps[1], spread: Math.round(Math.min(14, 2 + long * a.k * 0.015)) }, bitmaps));
+    if (photo !== mine) return;
+    if (!image) return toast('This fills too much of the photo, so there is nothing left to cover it with.');
+    if (opt.result === 'mask') opt.result = 'photo';
+    commit({ heals: [...doc.heals, { image, x: a.x, y: a.y, w: a.w, h: a.h, object: true }] });
+  } catch (e) { toast(`Could not erase this: ${e.message}`); }
+}
+async function eraseFound(found) {
+  const op = { ...found.op, mode: 'add' }, mine = photo;
+  hover = null;
+  draw();
+  await busy('Erasing…', sharpen(op, found));
+  if (photo === mine) await erase([op]);
+}
+
+// ---------- Movable light ----------
+// The light floats just in front of whatever it is over, so near things catch more of it than far ones.
+function lampOp(a, b, longest = 420, p = photo) {
+  const near = p.depthNow, k = longest / Math.max(p.w, p.h), w = Math.max(1, Math.round(p.w * k)), h = Math.max(1, Math.round(p.h * k));
+  const at = (v, size) => Math.min(near.size - 1, Math.max(0, Math.floor(v / size * near.size))), z = near.map[at(a.y, p.h) * near.size + at(a.x, p.w)];
+  const light = lampLight(near, near, { x: a.x / p.w, y: a.y / p.h, z, r: Math.hypot(b.x - a.x, b.y - a.y) / Math.max(p.w, p.h) }, w, h);
+  return { kind: 'lamp', mode: 'add', a, b, near: z, image: bitmapOf(light, w, h) };
+}
+const FINE = 1600;
+function finishLamp() {
+  const ops = active().ops, i = ops.findIndex(o => o.kind === 'lamp');
+  if (i >= 0) commit(edit({ ops: ops.with(i, lampOp(ops[i].a, ops[i].b, FINE)) }));
+}
+async function placeLamp(p, held) {
+  const mine = photo;
+  try { if (!photo.depthNow) await busy('Measuring distance…', depthOf()); } catch (e) { return toast(e.message); }
+  if (photo !== mine || opt.tool !== 'lamp') return;
+  const i = active().ops.findIndex(o => o.kind === 'lamp'), long = Math.max(photo.w, photo.h);
+  if (opt.result === 'overlay') { opt.result = 'photo'; press(); }
+  if (i >= 0) { const { a, b } = active().ops[i]; preview(edit({ ops: active().ops.with(i, lampOp(p, { x: p.x + b.x - a.x, y: p.y + b.y - a.y })) })); }
+  else {
+    const m = { ...EMPTY, brightness: 65, warmth: 18, ops: [lampOp(p, { x: p.x + long * 0.22, y: p.y })] }, k = target();
+    preview({ masks: k === doc.masks.length ? [...doc.masks, m] : doc.masks[k].ops.length ? [...doc.masks, m] : doc.masks.with(k, m), active: k === doc.masks.length || doc.masks[k].ops.length ? doc.masks.length : k });
+  }
+  if (held()) drag = { grab: handles().find(h => h.part === 'move' && h.op.kind === 'lamp'), from: p }; else finishLamp();
+}
+
 // ---------- Pointer ----------
 const screenPoint = e => { const r = view.getBoundingClientRect(); return { x: (e.clientX - r.left) * devicePixelRatio, y: (e.clientY - r.top) * devicePixelRatio }; };
 const framePoint = e => { const p = screenPoint(e); return { x: (p.x - cam.x) / cam.s, y: (p.y - cam.y) / cam.s }; };
@@ -915,13 +1021,15 @@ const evenly = (a, b) => { const m = Math.max(Math.abs(b.x - a.x), Math.abs(b.y 
 const inside = (p, r = cropRect()) => p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h;
 const brushRadius = () => ($('#size').value / 100) ** 2 * Math.max(photo.w, photo.h) * 0.25 + 1;
 const BRUSHES = ['brush', 'edges', 'heal'];
-const SHAPED = ['shape', 'text', 'linear', 'radial', 'ray']; // drawn from point a to point b, and movable afterwards
+const FINDS = ['smart', 'erase']; // tools that show what is under the pointer
+const SHAPED = ['shape', 'text', 'linear', 'radial', 'ray', 'lamp']; // drawn from point a to point b, and movable afterwards
+const ROUND = ['radial', 'lamp']; // point a is the centre
 const styleOf = kind => ({ kind, shape: opt.shape, soft: $('#feather').value / 100, text: $('#text').value || 'TEXT', stacked: $('#stacked').checked });
 function handles() {
   if (opt.mode !== 'mask' || !SHAPED.includes(opt.tool)) return [];
   return active().ops.flatMap((op, i) => (op.kind !== opt.tool ? [] : [
-    { op, i, part: 'move', p: op.kind === 'radial' ? op.a : { x: (op.a.x + op.b.x) / 2, y: (op.a.y + op.b.y) / 2 } },
-    ...(op.kind === 'radial' ? [] : [{ op, i, part: 'a', p: op.a }]),
+    { op, i, part: 'move', p: ROUND.includes(op.kind) ? op.a : { x: (op.a.x + op.b.x) / 2, y: (op.a.y + op.b.y) / 2 } },
+    ...(ROUND.includes(op.kind) ? [] : [{ op, i, part: 'a', p: op.a }]),
     { op, i, part: 'b', p: op.b },
   ]));
 }
@@ -930,7 +1038,7 @@ function moveHandle({ op, i, part }, dx, dy) {
   const shift = q => ({ x: q.x + dx, y: q.y + dy }), moved = { ...op };
   if (part !== 'b') moved.a = shift(op.a);
   if (part !== 'a') moved.b = shift(op.b);
-  preview(edit({ ops: active().ops.with(i, moved) }));
+  preview(edit({ ops: active().ops.with(i, op.kind === 'lamp' ? lampOp(moved.a, moved.b) : moved) }));
 }
 const box = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
 function gripAt(p) {
@@ -947,12 +1055,18 @@ const shapeOf = ratio => (ratio === 'free' ? null : ratio === 'original' ? frame
 const ratioValue = () => (doc.size ? doc.size.w / doc.size.h : shapeOf(opt.ratio));
 const removing = e => e.altKey || (opt.action === 'sub' && opt.tool !== 'smart');
 let spaceDown = false;
+// Dragging moves the photo with the Move tool, and wherever there is nothing else to drag.
+const pans = () => spaceDown || (opt.mode === 'mask' ? opt.tool === 'move' : opt.mode !== 'crop');
+const cursor = () => { view.style.cursor = drag?.pan ? 'grabbing' : pans() ? 'grab' : opt.mode === 'mask' ? 'crosshair' : 'default'; };
+const wipeAt = () => { const r = cropRect(); return cam.x + (r.x + r.w * wipe) * cam.s; };
+const onWipe = s => wipe !== null && opt.mode !== 'crop' && Math.abs(s.x - wipeAt()) < 16 * devicePixelRatio;
 
 view.onpointerdown = e => {
   if (!photo || (e.button !== 0 && e.button !== 1)) return;
   view.setPointerCapture(e.pointerId);
   const p = opt.mode === 'crop' ? framePoint(e) : photoPoint(e), mode = removing(e) ? 'sub' : opt.action === 'and' && opt.tool !== 'smart' ? 'and' : 'add';
-  if (e.button === 1 || spaceDown) { drag = { pan: screenPoint(e), cam }; return; }
+  if (e.button === 0 && !spaceDown && onWipe(screenPoint(e))) { drag = { wipe: true }; return; }
+  if (e.button === 1 || pans()) { drag = { pan: screenPoint(e), cam }; return cursor(); }
   if (opt.mode === 'crop') { const grip = gripAt(p); if (grip) drag = { grip, from: p }; return; }
   if (opt.mode !== 'mask') return;
   const ops = {
@@ -960,9 +1074,11 @@ view.onpointerdown = e => {
     edges: { kind: 'stroke', pts: [p], r: brushRadius(), soft: 0.4 },
     heal: { kind: 'stroke', pts: [p], r: brushRadius(), soft: 0 },
     lasso: { kind: 'path', pts: [p], mode },
+    erase: { kind: 'path', pts: [p], mode: 'add' },
   };
   const grab = handleAt(p);
   if (grab) { drag = { grab, from: p }; return; }
+  if (opt.tool === 'lamp') { let down = true; view.addEventListener('pointerup', () => { down = false; }, { once: true }); placeLamp(p, () => down); return; }
   drag = { from: p, at: screenPoint(e), mode };
   live = opt.tool === 'brush' ? ops.brush : null;
   drag.op = SHAPED.includes(opt.tool) ? { ...styleOf(opt.tool), a: p, b: p, mode } : ops[opt.tool];
@@ -973,6 +1089,8 @@ view.onpointermove = e => {
   if (!photo) return;
   const f = framePoint(e), p = opt.mode === 'crop' ? f : photoPoint(e), s = screenPoint(e);
   pointer = inside(f) ? p : null;
+  if (drag?.wipe) { const r = cropRect(); wipe = Math.min(1, Math.max(0, (f.x - r.x) / r.w)); return draw(); }
+  if (!drag && onWipe(s)) { hover = null; showChip(); view.style.cursor = 'ew-resize'; return draw(); }
   if (drag?.pan) { cam = { s: cam.s, x: drag.cam.x + s.x - drag.pan.x, y: drag.cam.y + s.y - drag.pan.y, fitted: false }; return draw(); }
   if (opt.mode === 'crop') {
     if (drag?.grip) { cropDraft = dragCrop(cropRect(), drag.grip, p.x - drag.from.x, p.y - drag.from.y, frame().w, frame().h, ratioValue()); showNumbers(); return draw(); }
@@ -980,7 +1098,7 @@ view.onpointermove = e => {
     view.style.cursor = g ? (g === 'move' ? 'move' : `${g}-resize`) : 'default';
     return;
   }
-  if (opt.mode !== 'mask') return;
+  if (pans()) return cursor();
   if (drag?.grab) return moveHandle(drag.grab, p.x - drag.from.x, p.y - drag.from.y);
   if (drag) {
     if (!drag.moved && Math.hypot(s.x - drag.at.x, s.y - drag.at.y) < 5 * devicePixelRatio && !BRUSHES.includes(opt.tool)) return;
@@ -989,13 +1107,13 @@ view.onpointermove = e => {
     const op = drag.op;
     if (opt.tool === 'smart') drag.box = box(drag.from, p);
     else if (drag.trail) for (const q of e.getCoalescedEvents?.() ?? [e]) op.pts.push(photoPoint(q));
-    else if (opt.tool === 'brush' || opt.tool === 'lasso') { for (const q of e.getCoalescedEvents?.() ?? [e]) op.pts.push(photoPoint(q)); live = op; }
+    else if (['brush', 'lasso', 'erase'].includes(opt.tool)) { for (const q of e.getCoalescedEvents?.() ?? [e]) op.pts.push(photoPoint(q)); live = op; }
     else if (SHAPED.includes(opt.tool)) live = Object.assign(op, { b: e.shiftKey && ['shape', 'radial'].includes(opt.tool) ? evenly(drag.from, p) : p });
     showChip(e);
     return draw();
   }
   if (!pointer) hover = null;
-  view.style.cursor = handleAt(p) ? 'move' : 'crosshair';
+  if (handleAt(p)) view.style.cursor = 'move'; else cursor();
   showChip(e);
   if (pointer) lookAt(p);
   if (!pointer || BRUSHES.includes(opt.tool)) draw();
@@ -1003,11 +1121,13 @@ view.onpointermove = e => {
 view.onpointerup = async e => {
   const d = drag;
   drag = null;
-  if (!d || d.pan) return;
-  if (d.grab) { if (before) commit({}); return; }
+  if (!d || d.wipe) return;
+  if (d.pan) return cursor();
+  if (d.grab) { if (before) { if (d.grab.op.kind === 'lamp') finishLamp(); else commit({}); } return; }
   if (d.grip) { const c = cropDraft; cropDraft = null; if (c) commit({ crop: c }); return; }
   live = null;
-  if (opt.tool === 'smart') {
+  if (FINDS.includes(opt.tool)) {
+    if (opt.tool === 'erase' && d.moved) { draw(); closeUps = erase([d.op]); return; }
     if (d.moved && d.box) return takeBox(d);
     if (aiState !== 'ready') return showHint();
     const p = d.from;
@@ -1015,6 +1135,7 @@ view.onpointerup = async e => {
     // A fast click can beat the hover preview, so ask again unless the preview is for this very spot.
     const h = hover?.prompt?.points[0];
     if (!h || Math.hypot(h.x * photo.w - p.x, h.y * photo.h - p.y) * cam.s > 6 * devicePixelRatio) { pointer = p; next = null; await settle(); await lookAt(p); }
+    if (hover && opt.tool === 'erase') { closeUps = eraseFound(hover); return; }
     if (hover) takeSmart(hover, d.mode === 'sub' ? 'sub' : e.shiftKey ? 'add' : hover.removing ? 'sub' : 'add');
   } else if (opt.tool === 'colour') { if (inside(toFrame(d.from)) && (opt.range !== 'depth' || photo.depthNow)) addOps({ ...(opt.range === 'colour' ? colourOp(d.from, photo.proxyContext) : rangeAt(d.from)), mode: d.mode }); hover = null; }
   else if (d.trail) closeUps = (opt.tool === 'heal' ? healSpot : refineEdges)(d.op);
@@ -1051,8 +1172,56 @@ $('#stage').addEventListener('wheel', e => {
   else { cam = { s: cam.s, x: cam.x - e.deltaX * devicePixelRatio, y: cam.y - e.deltaY * devicePixelRatio, fitted: false }; draw(); }
 }, { passive: false });
 
+// ---------- Mask ideas ----------
+// Every mask this photo offers, as small pictures. Pointing at one shows it on the photo, a click adds it.
+const ideas = [...document.querySelectorAll('#find [data-find], #find [data-idea]')];
+for (const b of ideas) {
+  b.prepend(canvas(104, 70));
+  b.onpointerenter = () => { if (b.op) { hover = { op: b.op }; draw(); } };
+  b.onpointerleave = () => { hover = null; draw(); };
+  b.onclick = async () => {
+    $('#find').hidePopover();
+    if (b.dataset.find) return addFound(b.dataset.find);
+    const p = photo, op = await busy('Measuring distance…', ideaOf(b, p)).catch(e => { toast(e.message); });
+    if (op && photo === p) addOps(op);
+  };
+}
+async function ideaOf(b, p) {
+  if (b.dataset.find) return findNamed(b.dataset.find, p);
+  const [of, from, to] = b.dataset.idea.split(' ');
+  if (of === 'depth') await depthOf(p);
+  return rangeOp(of, +from, +to, 0.07, p);
+}
+async function showIdeas() {
+  const p = photo, open = () => photo === p && $('#find').matches(':popover-open'), small = p.small.canvas, k = Math.max(104 / small.width, 70 / small.height);
+  const base = x => x.setTransform(small.width * k / p.w, 0, 0, small.height * k / p.h, (104 - small.width * k) / 2, (70 - small.height * k) / 2);
+  for (const b of ideas) { const x = b.firstChild.getContext('2d'); b.op = null; b.hidden = false; b.classList.add('wait'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 104, 70); base(x); x.drawImage(small, 0, 0, p.w, p.h); }
+  for (const b of ideas.toSorted((a, c) => Boolean(a.dataset.find) - Boolean(c.dataset.find))) {
+    while (open() && b.dataset.find && ['loading', 'reading'].includes(aiState)) await new Promise(r => setTimeout(r, 150));
+    if (!open()) return;
+    const op = await ideaOf(b, p).catch(e => { console.warn(e); return null; });
+    if (!open()) return;
+    b.classList.remove('wait');
+    b.hidden = !op;
+    if (!op) continue;
+    const m = canvas(104, 70).getContext('2d'), x = b.firstChild.getContext('2d');
+    b.op = { ...op, mode: 'add' };
+    base(m);
+    drawOp(m, b.op, small.width * k / p.w);
+    m.setTransform(1, 0, 0, 1, 0, 0);
+    m.globalCompositeOperation = 'source-in';
+    m.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--film');
+    m.fillRect(0, 0, 104, 70);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.globalAlpha = 0.7;
+    x.drawImage(m.canvas, 0, 0);
+    x.globalAlpha = 1;
+  }
+}
+
 // ---------- Words on screen ----------
 const HINTS = {
+  move: 'Drag to move around. Scroll or pinch to zoom. Nothing gets masked.',
   smart: 'Hover to preview, click to mask, drag a box around tricky things. Right-click changes what gets picked.',
   brush: 'Paint to mask. Hold Alt to remove. [ and ] change the size.',
   lasso: 'Draw around an area to mask it. Hold Alt to remove.',
@@ -1062,11 +1231,13 @@ const HINTS = {
   radial: 'Drag outwards from the centre. Move the handles afterwards.',
   ray: 'Drag from the light source along the beam. Add as many as you like.',
   text: 'Drag a box for the text, then type it below.',
+  lamp: 'Press anywhere to switch on a light, then drag it around. Its brightness and warmth are on the right.',
   edges: 'Brush over hair, fur or soft edges of a mask to find every strand.',
   heal: 'Brush over a spot, wire or scratch to remove it.',
+  erase: 'Click a thing to make it disappear, or draw around it. Include its shadow. Plain backgrounds work best.',
 };
 function showHint() {
-  const smart = opt.mode === 'mask' && opt.tool === 'smart';
+  const smart = opt.mode === 'mask' && FINDS.includes(opt.tool);
   $('#hint').textContent = !photo ? '' : doing || (smart && aiState === 'loading' ? 'Getting smart masking ready. The other tools work now.'
     : smart && aiState === 'reading' ? 'Reading the photo…' : smart && aiState === 'failed' ? 'Smart masking could not start. The other tools still work.'
     : { mask: HINTS[opt.tool], crop: 'Drag the frame or its handles. You can change it later.', resize: 'Sets the size of the exported file.', compress: 'The photo above shows the real compressed result.' }[opt.mode]);
@@ -1075,8 +1246,9 @@ function showChip(e) {
   if (e) { const r = $('#stage').getBoundingClientRect(); chip.style.translate = `${Math.min(e.clientX - r.left + 16, r.width - 150)}px ${Math.min(e.clientY - r.top + 18, r.height - 26)}px`; }
   const word = hover?.named ? ` ${hover.named}` : { auto: '', part: ' part', object: ' object', background: ' background', named: '' }[opt.reach];
   const alt = e?.altKey;
-  chip.hidden = opt.mode !== 'mask' || !pointer || !!drag || !['smart', 'colour'].includes(opt.tool) || (opt.tool === 'smart' && !hover && aiState === 'ready');
-  chip.textContent = opt.tool === 'smart' && aiState !== 'ready' ? (aiState === 'failed' ? 'Use another tool' : 'One moment…')
+  chip.hidden = opt.mode !== 'mask' || !pointer || !!drag || ![...FINDS, 'colour'].includes(opt.tool) || (FINDS.includes(opt.tool) && !hover && aiState === 'ready');
+  chip.textContent = FINDS.includes(opt.tool) && aiState !== 'ready' ? (aiState === 'failed' ? 'Use another tool' : 'One moment…')
+    : opt.tool === 'erase' ? 'Erase'
     : (alt || hover?.removing || (opt.tool === 'colour' && opt.action === 'sub') ? 'Remove' : 'Add') + (opt.tool === 'colour' ? { colour: ' colour', light: ' this light', depth: ' this distance' }[opt.range] : word);
 }
 let toastTimer;
@@ -1170,6 +1342,23 @@ async function addCube(file) {
     commit(edit({ look }));
   } catch (e) { toast(`Could not add ${file.name}: ${e.message}.`); }
 }
+// Makes a filter that gives this photo the light and colours of another one.
+async function matchPhoto(file) {
+  const p = photo;
+  try {
+    const img = await busy('Matching colours…', decode(file)), other = scaled(img, 512);
+    img.close();
+    if (photo !== p) return;
+    const mine = scaled(p.small.canvas, 512), pixelsOf = c => c.getImageData(0, 0, c.canvas.width, c.canvas.height).data;
+    const look = { name: `Like ${file.name.replace(/\.[^.]+$/, '')}`.slice(0, 40), group: 'Mine', ...matchTable(pixelsOf(mine), pixelsOf(other)) };
+    looks.push(look);
+    $('#look-group').value = 'Mine';
+    if (opt.result === 'overlay') opt.result = 'photo';
+    commit(edit({ look, lookAmount: 90 }));
+    showLooks();
+    toast('Matched. Strength on the right sets how much of it you keep.');
+  } catch (e) { toast(`Could not match ${file.name}: ${e.message}`); }
+}
 async function openPicture(file) {
   try {
     const img = await decode(file), picture = scaled(img, 4096).canvas;
@@ -1184,25 +1373,63 @@ const compare = on => { if (photo && comparing !== on) { comparing = on; draw();
 const at = (x, y) => { const r = cropRect(); return { x: r.x + x * r.w, y: r.y + y * r.h }; };
 const op = (kind, a, b, more) => ({ ...styleOf(kind), a: at(...a), b: at(...b), mode: 'add', ...more });
 // The model must have read the photo first. That is already true for the photo on screen.
+// The value of a map `size` wide at pixel i of a mask `n` wide.
+const valueAt = (map, i, n, size) => map[Math.floor((((i / n) | 0) + 0.5) / n * size) * size + Math.floor((i % n + 0.5) / n * size)];
+// Small and sharp, like a bird on an animal's back: no backdrop, even when it is far away.
+const isSmall = m => m.score > 0.9 && m.box.area < 0.1;
 async function findSubject(p) {
   if (aiState !== 'ready' && p === photo) throw new Error('Smart masking is still getting ready. Try again in a moment.');
   const ticket = reading, seen = [];
-  // Photos keep their subject near the middle, so look there and take the largest thing that is not the backdrop.
-  for (const q of [[0.5, 0.5], [0.5, 0.35], [0.5, 0.68], [0.36, 0.5], [0.64, 0.5]]) {
-    const point = { x: q[0], y: q[1] }, m = await findAt(point, true);
-    const last = LOGITS - 2, corners = [[1, 1], [last, 1], [1, last], [last, last]].filter(([x, y]) => m?.logits[y * LOGITS + x] > 0).length;
+  const look = async (point, entire) => {
+    const m = await findAt(point, entire), last = LOGITS - 2, corners = [[1, 1], [last, 1], [1, last], [last, last]].filter(([x, y]) => m?.logits[y * LOGITS + x] > 0).length;
+    if (ticket !== reading) throw new Error('The photo changed');
     if (m && m.box.area < 0.85 && corners < 3) seen.push({ ...m, prompt: { points: [point] } });
-  }
-  if (ticket !== reading) throw new Error('The photo changed');
-  if (!seen.length) return null;
+  };
+  // Photos keep their subject near the middle, so look there and take the largest thing that is not the backdrop.
+  for (const [x, y] of [[0.5, 0.5], [0.5, 0.35], [0.5, 0.68], [0.36, 0.5], [0.64, 0.5]]) await look({ x, y }, true);
   // Grass, a wall or a clear sky is often the largest thing, so a backdrop only counts when nothing else was found.
   const { map: sky, size } = await skyOf(p), { map: near } = await depthOf(p);
-  const rank = seen.map(m => ({ m, back: isBackdrop(m.logits, LOGITS, near, sky, size) })).sort((a, b) => a.back - b.back || b.m.box.area - a.m.box.area), found = rank[0].m;
+  const ranked = () => seen.map(m => ({ m, back: (!isSmall(m) && isBackdrop(m.logits, LOGITS, near, sky, size)) || (m.box.y > 0.4 && isGround(m.logits, LOGITS, i => valueAt(near, i, LOGITS, size))) })).sort((a, b) => a.back - b.back || b.m.box.area - a.m.box.area);
+  // Only backdrop in the middle: the subject is off to a side, so look at what is nearer than its surroundings.
+  if (ranked()[0]?.back ?? true) for (const { x, y } of standouts(near, size, undefined, 6)) await look({ x, y }, false);
+  if (!seen.length) return null;
+  const found = ranked()[0].m;
   const smart = { ...whole(bitmapOf(toAlpha(resample(found.logits, LOGITS, 512, 512), 0.8), 512, 512), p), outside: false, mode: 'add', named: 'subject' };
   await sharpen(smart, found, p);
   return smart;
 }
-const theSubject = async outside => { const s = await findNamed(outside ? 'background' : 'subject'); if (!s) throw new Error('no clear subject was found. Mask it yourself first, then use the sliders'); return s; };
+// Everything that stands out, not only the main thing: looks all over the photo and keeps what is no backdrop, is about
+// as near as the main subject, and is not already part of something found.
+async function findSubjects(p) {
+  const main = await findNamed('subject', p);
+  if (!main) return null;
+  const ticket = reading, n = LOGITS, { map: sky, size } = await skyOf(p), { map: near } = await depthOf(p);
+  const at = (map, i) => valueAt(map, i, n, size);
+  const c = canvas(n, n).getContext('2d', { willReadFrequently: true });
+  c.setTransform(n / p.w, 0, 0, n / p.h, 0, 0);
+  c.drawImage(main.image, main.x, main.y, main.w, main.h);
+  const { data } = c.getImageData(0, 0, n, n), taken = Uint8Array.from({ length: n * n }, (_, i) => +(data[i * 4 + 3] > 127)), depthIn = on => { let sum = 0, k = 0; for (let i = 0; i < n * n; i++) if (on(i)) { sum += at(near, i); k++; } return k ? sum / k : 0; };
+  const level = depthIn(i => taken[i]), all = [{ ...main }], passed = new Uint8Array(n * n); // surroundings already looked at
+  const grid = Array.from({ length: 63 }, (_, k) => ({ x: (k % 9 + 0.5) / 9, y: (Math.floor(k / 9) + 0.5) / 7 }));
+  const known = Uint8Array.from({ length: size * size }, (_, i) => taken[Math.floor((((i / size) | 0) + 0.5) / size * n) * n + Math.floor((i % size + 0.5) / size * n)]);
+  for (const { x, y, by } of [...standouts(near, size, known), ...grid]) {
+    const point = { x, y }, i = Math.floor(point.y * n) * n + Math.floor(point.x * n);
+    if (taken[i] || at(sky, i) || (!by && passed[i]) || (!by && at(near, i) < level - 0.5)) continue; // a small thing that stands out may be farther away
+    const share = m => { let own = 0, shared = 0; m.logits.forEach((v, k) => { if (v > 0) { own++; shared += taken[k]; } }); return shared / own; };
+    let m = await findAt(point, true);
+    if (m && share(m) > 0.3) m = await findAt(point, false); // two things alike can come back as one, so ask for the one alone
+    if (ticket !== reading) throw new Error('The photo changed');
+    if (!m || m.score < 0.8 || m.box.area < 0.002 || share(m) > 0.3) continue;
+    if (m.box.area > 0.6 || (!(by && isSmall(m)) && isBackdrop(m.logits, n, near, sky, size)) || isGround(m.logits, n, k => at(near, k))) { m.logits.forEach((v, k) => { if (v > 0) passed[k] = 1; }); continue; }
+    if (!by && depthIn(k => m.logits[k] > 0) < level - 0.45) continue;
+    m.logits.forEach((v, k) => { if (v > 0) taken[k] = 1; });
+    const op = { ...whole(bitmapOf(toAlpha(resample(m.logits, n, 512, 512), 0.8), 512, 512), p), outside: false, mode: 'add' };
+    await sharpen(op, { ...m, prompt: { points: [point] } }, p);
+    all.push(op);
+  }
+  return all.length > 1 ? { kind: 'group', mode: 'add', named: 'subjects', ops: all } : { ...main, named: 'subjects' };
+}
+const theSubject = async outside => { const s = await findNamed(outside === true ? 'background' : outside || 'subject'); if (!s) throw new Error('no clear subject was found. Mask it yourself first, then use the sliders'); return s; };
 const STYLES = {
   fade: () => ({ result: 'photo', masks: [
     { brightness: -22, contrast: 20, saturation: -25 },
@@ -1225,7 +1452,7 @@ const STYLES = {
   },
   // The ones below add a mask and keep what is already there.
   behind: async () => {
-    const front = { ...await theSubject(false), mode: 'sub' };
+    const front = { ...await theSubject('subjects'), mode: 'sub' };
     $('#stacked').checked = false;
     return { append: true, tool: 'text', masks: [{ layer: 'front', solid: 100, solidColour: '#ffffff', ops: [op('text', [0.04, 0.08], [0.96, 0.5]), front] }] };
   },
@@ -1234,6 +1461,10 @@ const STYLES = {
     return { append: true, tool: 'shape', masks: [{ layer: 'front', picture, place: 'box', blend: 'source-over', ops: [op('shape', [0.5 - w, 0.5 - h], [0.5 + w, 0.5 + h], { shape: 'rect' })] }] };
   },
   depth: async () => ({ append: true, masks: [{ layer: 'effect', blur: 30, ops: [rangeOp('depth', 0, await focus(), 0.05)] }] }),
+  bokeh: async () => {
+    const far = rangeOp('depth', 0, await focus(), 0.12), front = await findNamed('subjects').catch(() => null);
+    return { append: true, masks: [{ layer: 'effect', bokeh: 45, ops: [far, ...(front ? [{ ...front, mode: 'sub' }] : [])] }] };
+  },
   fog: async () => { await depthOf(); return { append: true, masks: [{ layer: 'effect', solid: 80, solidColour: '#dfe5ea', ops: [rangeOp('depth', 0, 0.3, 0.3)] }] }; },
   vignette: () => ({ append: true, masks: [{ layer: 'effect', brightness: -60, ops: [op('radial', [0.5, 0.5], [1.12, 1.12], { soft: 0.7 }), { kind: 'invert' }] }] }),
 };
@@ -1315,6 +1546,7 @@ async function dress(style, p) {
     if (o.kind === 'find') { const f = await findNamed(o.named, p); if (!f) { missing.add(o.outside ? 'background' : o.named); return null; } return { ...f, outside: o.outside, mode: o.mode }; }
     if (o.kind === 'range') { if (o.of === 'depth') await depthOf(p); return { ...rangeOp(o.of, o.from, o.to, o.soft, p), mode: o.mode }; }
     if (o.kind === 'group') return { ...o, ops: await placeAll(o.ops) };
+    if (o.kind === 'lamp') { await depthOf(p); const { a, b } = fromStyle(o, p.w, p.h); return lampOp(a, b, FINE, p); }
     return fromStyle(o, p.w, p.h);
   };
   const placeAll = async list => { const out = []; for (const o of list) out.push(await place(o)); return out.filter(Boolean); };
@@ -1426,6 +1658,7 @@ function showSize() {
   const size = sizeById(doc.size?.id), r = $('#rules');
   $('#ready').value = size?.id ?? '';
   r.hidden = !size?.rules;
+  $('#print-sheet').hidden = !size?.mm;
   if (size?.rules) r.textContent = `${size.rules} ${size.strict ? 'Official rules do not allow retouched photos, so change only the crop and size. ' : ''}${size.source ? `Source: ${size.source}, read in December 2026. Check it before you apply.` : ''}`;
 }
 
@@ -1451,6 +1684,9 @@ function refresh() {
   $('#redo').disabled = !future.length;
 
   $('#clear').disabled = !targetMask().ops.length;
+  $('#erase-mask').disabled = !active().ops.length;
+  if ($('#history').matches(':popover-open')) showHistory();
+  if (lesson) teach();
   showChip();
   $('#quality-group').hidden = format() === 'png';
   $('#export').textContent = { photo: 'Export photo', cutout: 'Export cutout', mask: 'Export mask' }[exportKind()] ?? 'Export photo';
@@ -1478,11 +1714,16 @@ const exportKind = () => (!hasMask() || comparing ? 'photo' : opt.result === 'ov
 const format = () => opt.format ?? (['cutout', 'mask'].includes(exportKind()) ? 'png' : { 'image/jpeg': 'jpeg', 'image/heic': 'jpeg', 'image/webp': 'webp' }[photo?.type] ?? 'png');
 // Runs `action` as if `p` and `d` were on screen. It must finish before anything else can run, so it cannot wait.
 function as(p, d, action) { const keep = [photo, doc]; [photo, doc] = [p, d]; try { return action(); } finally { [photo, doc] = keep; } }
+// Draws the finished picture at this size, on white when the file or film cannot be see-through.
+function still({ w, h }, result, solid) {
+  const r = cropRect(), c = canvas(w, h), x = c.getContext('2d'), s = Math.max(w / r.w, h / r.h);
+  if (solid) { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); }
+  compose(x, w, h, { s, x: (w - r.w * s) / 2 - r.x * s, y: (h - r.h * s) / 2 - r.y * s }, result);
+  return c;
+}
 export async function makeFile({ p = photo, d = doc, type } = {}) {
   const { c, job } = as(p, d, () => {
-    const { w, h } = outSize(), r = cropRect(), c = canvas(w, h), x = c.getContext('2d'), s = Math.max(w / r.w, h / r.h), kind = type ?? format();
-    if (kind === 'jpeg') { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); } // JPEG has no transparency
-    compose(x, w, h, { s, x: (w - r.w * s) / 2 - r.x * s, y: (h - r.h * s) / 2 - r.y * s }, exportKind());
+    const kind = type ?? format(), c = still(outSize(), exportKind(), kind === 'jpeg');
     const size = sizeById(d.size?.id), limit = !type && opt.limit ? { min: size?.max === opt.limit ? (size.min ?? 0) * 1000 : 0, max: opt.limit * 1000 } : null;
     return { c, job: { options: { type: `image/${kind}`, quality: $('#quality').value / 100 }, limit, dpi: size?.dpi } };
   });
@@ -1498,6 +1739,178 @@ async function copyPicture() {
     toast('Copied. Paste it into another app.');
   } catch (e) { toast(`Could not copy the picture: ${e.message}`); }
 }
+// ---------- Print sheet ----------
+for (const { id, name } of PAPERS) $('#paper').append(new Option(name, id));
+const DOTS = 300 / 25.4; // dots in a millimetre
+let sheet = null;
+function drawSheet() {
+  const size = sizeById(doc.size.id), { w, h, spots } = sheetLayout(size.mm, PAPERS.find(p => p.id === $('#paper').value).mm), px = v => Math.round(v * DOTS);
+  const one = still({ w: px(size.mm[0]), h: px(size.mm[1]) }, exportKind(), true), c = canvas(px(w), px(h)), x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.strokeStyle = '#b5b5b5'; x.lineWidth = 1;
+  for (const s of spots) { x.drawImage(one, px(s.x), px(s.y)); x.strokeRect(px(s.x) - 0.5, px(s.y) - 0.5, one.width + 1, one.height + 1); }
+  sheet = c;
+  const shown = $('#sheet-view'), k = Math.min(1, 640 / Math.max(c.width, c.height)), v = shown.getContext('2d');
+  shown.width = c.width * k; shown.height = c.height * k;
+  v.imageSmoothingQuality = 'high';
+  v.drawImage(c, 0, 0, shown.width, shown.height);
+  $('#sheet-note').textContent = `${spots.length} photos of ${size.mm.join(' × ')} mm. Print at 100%, not “fit to page”, then cut along the lines.`;
+}
+async function openSheet() {
+  const p = photo;
+  await closeUps;
+  if (photo !== p || !sizeById(doc.size?.id)?.mm) return;
+  drawSheet();
+  $('#sheet').showModal();
+}
+async function saveSheet() {
+  try {
+    const bitmap = await createImageBitmap(sheet), blob = await inHelper('encode-worker.js', { bitmap, options: { type: 'image/jpeg', quality: 0.95 }, dpi: 300 }, [bitmap]);
+    const file = await desktop.save(await blob.arrayBuffer(), `${photo.name}-print-sheet.jpg`, 'jpg');
+    if (!file) return;
+    $('#sheet').close();
+    toast(`Print sheet saved, ${weigh(blob.size)}.`, 'Show file', () => desktop.reveal(file));
+  } catch (e) { toast(`Could not save the print sheet: ${e.message}`); }
+}
+
+// ---------- Moving photo ----------
+let scene = null, filming = false, stopFilming = false;
+const move = { kind: 'sway', seconds: 4 };
+async function openMoving() {
+  const p = photo, d = doc;
+  if (!p) return;
+  try {
+    await closeUps;
+    const near = await busy('Measuring distance…', depthOf(p));
+    if (photo !== p || doc !== d) return;
+    const o = outSize(), k = Math.min(1, 1920 / Math.max(o.w, o.h)), size = { w: Math.max(2, Math.round(o.w * k / 2) * 2), h: Math.max(2, Math.round(o.h * k / 2) * 2) }, kind = exportKind(), swapped = ['colour', 'gradient', 'picture'].includes(kind);
+    const picture = still(size, swapped || kind === 'blur' ? kind : 'photo', true);
+    // Nearness goes through the same crop and straightening as the photo. With a new background, the subject is what is near.
+    const map = canvas(near.w, near.h), x = map.getContext('2d'), im = x.createImageData(near.w, near.h);
+    near.values.forEach((v, i) => { im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255; });
+    x.putImageData(im, 0, 0);
+    const flat = swapped ? still(size, 'mask') : as({ ...p, img: map, proxy: map }, { ...FRESH, level: d.level, crop: d.crop }, () => still(size, 'photo'));
+    // Near things grow by a hair, so their edges travel with them.
+    const wide = canvas(size.w, size.h), y = wide.getContext('2d'), r = Math.max(1, Math.max(size.w, size.h) / 400);
+    y.filter = `blur(${r / 2}px)`;
+    y.globalCompositeOperation = 'lighten';
+    for (const [dx, dy] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) y.drawImage(flat, dx, dy);
+    for (const name in layers) delete layers[name];
+    draw();
+    scene = motion(picture, wide);
+    if (!scene) return toast('This computer cannot show moving photos, because it has no 3D graphics.');
+    $('#moving-view').replaceChildren(scene.canvas);
+    showMoving();
+    $('#moving').showModal();
+    const mine = scene, start = performance.now();
+    (function play() { if (scene !== mine) return; if (!filming) mine.draw((performance.now() - start) / 1000 / move.seconds % 1, move.kind, +$('#move-strength').value); requestAnimationFrame(play); })();
+  } catch (e) { toast(`Could not make this photo move: ${e.message}`); }
+}
+function showMoving() {
+  for (const b of document.querySelectorAll('#moving [data-move]')) b.setAttribute('aria-pressed', b.dataset.move === move.kind);
+  for (const b of document.querySelectorAll('#moving [data-seconds]')) b.setAttribute('aria-pressed', +b.dataset.seconds === move.seconds);
+  for (const el of document.querySelectorAll('#moving :is(input, [data-move], [data-seconds], #save-moving)')) el.disabled = filming;
+  $('#moving-bar').hidden = !filming;
+  $('#close-moving').textContent = filming ? 'Stop' : 'Close';
+}
+async function saveMoving() {
+  filming = true; stopFilming = false;
+  showMoving();
+  try {
+    const { blob, ext } = await record(scene, move.seconds, move.kind, +$('#move-strength').value, t => { $('#moving-bar').value = t; }, () => stopFilming);
+    const file = await desktop.save(await blob.arrayBuffer(), `${photo.name}-moving.${ext}`, ext);
+    if (file) { filming = false; $('#moving').close(); toast(`Video saved, ${weigh(blob.size)}.`, 'Show file', () => desktop.reveal(file)); }
+  } catch (e) { if (!stopFilming) toast(`Could not save the video: ${e.message}`); }
+  filming = false;
+  showMoving();
+}
+
+// ---------- Lessons ----------
+// Each step waits until it has been done on the photo that is open, then the next one shows.
+const lastOf = (m, kind) => m.ops.findLast(o => o.kind === kind);
+const pick = (tool, name) => ({ text: `Press ${name} on the left.`, show: `[data-tool=${tool}]`, done: () => opt.tool === tool });
+const slide = (key, name, to, why) => ({ text: `Drag ${name} ${to < 0 ? 'left' : 'right'}, past ${to}. ${why}`, show: `[data-adjust=${key}]`, done: m => (to < 0 ? m[key] <= to : m[key] >= to) });
+const LESSONS = {
+  linear: { name: 'Linear: darken a sky', end: 'A linear mask fades in one direction. Use it for skies, floors and window light.', steps: [
+    pick('linear', 'Linear'),
+    { text: 'Drag from the top of the photo down to its middle. The effect is full where you start and gone where you stop.', done: m => lastOf(m, 'linear') },
+    slide('brightness', 'Brightness', -30, 'Only the top gets darker.'),
+    { text: 'Drag the round handle in the middle to move the fade. The square ones turn and stretch it.', done: (m, was) => lastOf(m, 'linear') !== lastOf(was, 'linear') },
+  ] },
+  radial: { name: 'Radial: guide the eye', end: 'A radial mask is a soft oval. Use it for faces, spotlights and dark corners.', steps: [
+    pick('radial', 'Radial'),
+    { text: 'Press on the most important thing in the photo and drag outwards.', done: m => lastOf(m, 'radial') },
+    slide('brightness', 'Brightness', -30, 'The oval gets darker. That is the wrong way round, so one more step.'),
+    { text: 'Press Invert. Now everything outside the oval is dark, and the eye goes to the middle.', show: '#invert', done: m => m.ops.some(o => o.kind === 'invert') },
+  ] },
+  smart: { name: 'Smart: colour one thing', end: 'Smart masks follow the shape of a thing. Right-click changes how much it picks.', steps: [
+    pick('smart', 'Smart'),
+    { text: 'Point at something. Film shows what a click would mask. Click it.', done: m => m.ops.length > 0 },
+    slide('saturation', 'Saturation', 40, 'Only that thing gets more colour.'),
+    { text: 'Press Whole photo in the list on the right.', show: '#masks button', done: () => !doc.active },
+    slide('saturation', 'Saturation', -40, 'Everything else turns grey, and your subject stands out.'),
+  ] },
+  light: { name: 'Light: calm the bright parts', end: 'Light and distance masks need no drawing. Distance works the same way, for near and far.', steps: [
+    pick('colour', 'Colour'),
+    { text: 'Press Light at the bottom, so it picks by brightness.', show: '[data-set=range] [data-value=light]', done: () => opt.range === 'light' },
+    { text: 'Press Highlights. Every bright part is masked at once.', show: '#bands button:last-child', done: m => m.ops.some(o => o.range?.of === 'light') },
+    slide('brightness', 'Brightness', -30, 'Bright parts get darker, the rest stays.'),
+  ] },
+  behind: { name: 'Behind: keep people in front', end: 'This works for any mask: linear, radial, rays, text or stickers.', steps: [
+    pick('linear', 'Linear'),
+    { text: 'Drag from the top to the bottom, straight over your subject.', done: m => lastOf(m, 'linear') },
+    slide('brightness', 'Brightness', -40, 'It darkens the subject too.'),
+    { text: 'Press Behind subject. Everyone in front goes back to normal.', show: '#behind', done: m => m.ops.some(o => o.mode === 'sub') },
+  ] },
+  lamp: { name: 'Light tool: move the light', end: 'Add a new mask for a second light.', steps: [
+    pick('lamp', 'Light'),
+    { text: 'Press on the photo. A light goes on there, and near things catch more of it than far ones.', done: m => lastOf(m, 'lamp') },
+    { text: 'Drag it to another place. The square handle sets how far it reaches.', done: (m, was) => lastOf(m, 'lamp') !== lastOf(was, 'lamp') },
+    slide('warmth', 'Warmth', 40, 'It turns into evening light.'),
+  ] },
+};
+let lesson = null;
+for (const [id, { name }] of Object.entries(LESSONS)) { const b = document.createElement('button'); b.textContent = name; b.dataset.lesson = id; b.onclick = () => { $('#lessons').hidePopover(); startLesson(id); }; $('#lessons .stack').append(b); }
+// A picture to practise on, for someone who has not opened a photo yet.
+async function practice() {
+  const c = new OffscreenCanvas(1500, 1000), x = c.getContext('2d'), fade = (y0, y1, ...stops) => { const g = x.createLinearGradient(0, y0, 0, y1); stops.forEach((s, i) => g.addColorStop(i / (stops.length - 1), s)); return g; };
+  x.fillStyle = fade(0, 700, '#5f9bd1', '#bcd9e8', '#f7e3c0'); x.fillRect(0, 0, 1500, 1000);
+  x.fillStyle = '#fff6d8'; x.beginPath(); x.arc(1180, 480, 60, 0, 7); x.fill();
+  for (const [y, tall, colour] of [[600, 90, '#8fa9b5'], [690, 70, '#6a8d7c'], [800, 50, '#3f6b45']]) { x.fillStyle = fade(y - tall, y + 260, colour, '#2f4f33'); x.beginPath(); x.moveTo(0, 1000); for (let i = 0; i <= 1500; i += 10) x.lineTo(i, y - tall * Math.sin(i / 210 + y) * 0.6 - tall * 0.3 * Math.sin(i / 90)); x.lineTo(1500, 1000); x.fill(); }
+  x.save(); x.translate(560, 380);
+  x.beginPath(); x.moveTo(-60, 210); x.bezierCurveTo(-260, 60, -210, -230, 0, -230); x.bezierCurveTo(210, -230, 260, 60, 60, 210); x.closePath(); x.clip();
+  ['#c8372d', '#f2c14e', '#c8372d', '#f2e8d5', '#c8372d', '#f2c14e', '#c8372d'].forEach((s, i) => { x.fillStyle = s; x.fillRect(-230 + i * 66, -240, 67, 460); });
+  const shade = x.createRadialGradient(70, -90, 30, 0, 0, 300); shade.addColorStop(0, '#fff5'); shade.addColorStop(1, '#0007'); x.fillStyle = shade; x.fillRect(-240, -240, 480, 460);
+  x.restore();
+  x.strokeStyle = '#4b3526'; x.lineWidth = 4; x.beginPath(); for (const s of [-1, 1]) { x.moveTo(560 + s * 56, 588); x.lineTo(560 + s * 34, 650); } x.stroke();
+  x.fillStyle = '#7a5233'; x.fillRect(520, 650, 80, 54);
+  await openFile(new File([await c.convertToBlob({ type: 'image/jpeg', quality: 0.95 })], 'practice.jpg', { type: 'image/jpeg' }));
+}
+async function startLesson(id) {
+  if (!photo) await practice();
+  if (!photo) return;
+  if (opt.mode !== 'mask') setMode('mask');
+  lesson = null;
+  opt.tool = 'move'; opt.result = 'overlay'; opt.action = 'add'; opt.range = 'colour'; // so that every first step is a real one
+  cursor();
+  if (!doc.active || active().ops.length || hasLook(active())) $('#new-mask').click();
+  lesson = { ...LESSONS[id], i: 0, was: active() };
+  refresh();
+}
+function endLesson() { lesson = null; $('#lesson').hidden = true; document.querySelector('.here')?.classList.remove('here'); }
+function teach() {
+  while (lesson.steps[lesson.i]?.done(active(), lesson.was)) { lesson.i++; lesson.was = active(); }
+  const s = lesson.steps[lesson.i];
+  document.querySelector('.here')?.classList.remove('here');
+  if (s?.show) { const el = $(s.show); (el?.closest('.sliders label') ?? el)?.classList.add('here'); el?.closest('details')?.setAttribute('open', ''); el?.scrollIntoView({ block: 'nearest' }); }
+  $('#lesson').hidden = false;
+  $('#lesson h2').textContent = lesson.name;
+  $('#lesson-step').textContent = s ? `Step ${lesson.i + 1} of ${lesson.steps.length}` : 'Done';
+  $('#lesson-text').textContent = s ? s.text : lesson.end;
+  $('#lesson-more').hidden = Boolean(s);
+  $('#lesson-end').textContent = s ? 'Stop' : 'Close';
+}
+
 let weighTimer, weighing = 0;
 function weighSoon() {
   const ticket = ++weighing;
@@ -1641,7 +2054,8 @@ function show(p, d = FRESH, view = {}) {
   photo?.img.close();
   photo = p;
   doc = d; before = null; past = []; future = [];
-  hover = live = pointer = null;
+  hover = live = pointer = wipe = null;
+  $('#wipe').setAttribute('aria-pressed', false);
   Object.assign(opt, { mode: 'mask', tool: 'smart', result: 'overlay', format: null, limit: null, ratio: 'free', action: 'add', ...view });
   if (view.quality) { $('#quality').value = view.quality; $('#quality-out').textContent = view.quality; }
   cam = { s: 1, x: 0, y: 0 };
@@ -1685,7 +2099,7 @@ async function editMany(files) {
   $('#batch-stop').textContent = 'Stop';
   $('#batch-bar').max = files.length;
   box.showModal();
-  const needsAI = JSON.stringify(style.masks.map(m => m.ops)).includes('"named":"subject"');
+  const needsAI = JSON.stringify(style.masks.map(m => m.ops)).includes('"named":"subject');
   for (const [i, file] of files.entries()) {
     if (stopBatch) break;
     $('#batch-title').textContent = `Photo ${i + 1} of ${files.length}`;
@@ -1725,9 +2139,15 @@ function choice(name, value) {
   refresh();
   if (name === 'reach' && pointer) lookAt(pointer);
 }
-function setMode(mode) { opt.mode = mode; hover = null; cam = { ...cam, fitted: true }; view.style.cursor = mode === 'mask' ? 'crosshair' : 'default'; refresh(); }
-function setTool(tool) { if (opt.mode === 'mask') { opt.tool = tool; hover = null; refresh(); } }
-view.style.cursor = 'crosshair';
+function setMode(mode) { opt.mode = mode; hover = null; cam = { ...cam, fitted: true }; cursor(); refresh(); }
+function setTool(tool) {
+  if (opt.mode !== 'mask') return;
+  opt.tool = tool;
+  hover = null;
+  cursor();
+  refresh();
+  if (tool === 'lamp' && !photo.depthNow) busy('Measuring distance…', depthOf()).catch(e => toast(e.message)); // ready before the first press
+}
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -1746,6 +2166,7 @@ on('#file', 'change', e => { openFile(e.target.files[0]); e.target.value = ''; }
 on('#export', 'click', exportFile);
 on('#new-mask', 'click', () => { const i = doc.masks.findIndex((m, k) => k && !m.ops.length && !hasLook(m)); if (i > 0) select(i); else commit({ masks: [...doc.masks, EMPTY], active: doc.masks.length }); });
 on('#remove-mask', 'click', () => commit({ masks: doc.masks.filter((_, i) => i !== doc.active), active: doc.active - 1 }));
+on('#match', 'click', () => pickPicture('match'));
 on('#add-lut', 'click', () => $('#lut').click());
 on('#lut', 'change', e => { addCube(e.target.files[0]); e.target.value = ''; });
 let purpose = 'blend'; // what the next chosen picture is for
@@ -1754,7 +2175,9 @@ on('#add-picture', 'click', () => pickPicture('blend'));
 on('#choose-back', 'click', () => pickPicture('back'));
 on('#remove-picture', 'click', () => commit(edit({ picture: null })));
 on('#picture', 'change', async e => {
-  const p = photo, why = purpose, picture = await openPicture(e.target.files[0]);
+  const p = photo, why = purpose, file = e.target.files[0];
+  if (why === 'match') { e.target.value = ''; return file && matchPhoto(file); }
+  const picture = await openPicture(file);
   e.target.value = '';
   if (!picture || photo !== p) return;
   if (why === 'double' || why === 'sticker') return applyStyle(why, picture);
@@ -1764,10 +2187,10 @@ on('#picture', 'change', async e => {
 });
 for (const b of document.querySelectorAll('[data-style]')) b.onclick = () => {
   $('#styles').hidePopover();
-  if (b.dataset.style === 'double' || b.dataset.style === 'sticker') pickPicture(b.dataset.style); else applyStyle(b.dataset.style);
+  if (['double', 'sticker', 'match'].includes(b.dataset.style)) pickPicture(b.dataset.style); else applyStyle(b.dataset.style);
 };
-for (const b of document.querySelectorAll('[data-find]')) b.onclick = () => { $('#find').hidePopover(); addFound(b.dataset.find); };
-on('#behind', 'click', () => addFound('subject', 'sub'));
+on('#find', 'toggle', e => { if (e.newState === 'open') showIdeas(); else { hover = null; draw(); } });
+on('#behind', 'click', () => addFound('subjects', 'sub'));
 for (const b of document.querySelectorAll('[data-combine]')) b.onclick = () => {
   $('#combine').hidePopover();
   const other = doc.masks[$('#other').value];
@@ -1807,6 +2230,21 @@ on('#open-style', 'click', () => $('#style-file').click());
 on('#style-file', 'change', e => { if (e.target.files[0]) addStyle(e.target.files[0]); e.target.value = ''; });
 on('#save-project', 'click', () => { $('#more').hidePopover(); saveProject(); });
 on('#copy', 'click', () => { $('#more').hidePopover(); copyPicture(); });
+on('#moving-open', 'click', () => { $('#more').hidePopover(); openMoving(); });
+on('#moving', 'close', () => { stopFilming = true; scene?.close(); scene = null; });
+on('#moving', 'cancel', e => { if (filming) { e.preventDefault(); stopFilming = true; } });
+on('#close-moving', 'click', () => { if (filming) stopFilming = true; else $('#moving').close(); });
+on('#save-moving', 'click', saveMoving);
+for (const b of document.querySelectorAll('#moving [data-move]')) b.onclick = () => { move.kind = b.dataset.move; showMoving(); };
+for (const b of document.querySelectorAll('#moving [data-seconds]')) b.onclick = () => { move.seconds = +b.dataset.seconds; showMoving(); };
+on('#print-sheet', 'click', openSheet);
+on('#paper', 'change', drawSheet);
+on('#save-sheet', 'click', saveSheet);
+on('#close-sheet', 'click', () => $('#sheet').close());
+on('#lesson-end', 'click', endLesson);
+on('#lesson-more', 'click', () => { endLesson(); $('#lessons').showPopover(); });
+on('#teach', 'click', () => { $('#more').hidePopover(); $('#lessons').showPopover(); });
+on('#teach2', 'click', () => $('#lessons').showPopover());
 on('#many', 'click', () => { $('#more').hidePopover(); $('#files').click(); });
 on('#files', 'change', e => { const files = [...e.target.files]; e.target.value = ''; editMany(files); });
 on('#batch-stop', 'click', () => { if (stopBatch) $('#batch').close(); else { stopBatch = true; $('#batch-stop').textContent = 'Stopping…'; } });
@@ -1834,6 +2272,13 @@ on('#ready', 'change', e => pickSize(e.target.value));
 on('#limit', 'change', e => { const v = Math.round(+e.target.value); opt.limit = v >= 5 ? Math.min(100_000, v) : null; e.target.blur(); if (opt.limit && format() === 'png') opt.format = 'jpeg'; refresh(); });
 on('#compare', 'pointerdown', () => compare(true));
 for (const type of ['pointerup', 'pointerleave', 'pointercancel']) on('#compare', type, () => compare(false));
+on('#wipe', 'click', () => { wipe = wipe === null ? 0.5 : null; hover = null; $('#wipe').setAttribute('aria-pressed', wipe !== null); draw(); });
+on('#zoom-in', 'click', () => zoomBy(1.25));
+on('#zoom-out', 'click', () => zoomBy(0.8));
+on('#zoom', 'click', () => zoomBy(1 / cam.s));
+on('#fit', 'click', fit);
+on('#history', 'beforetoggle', e => { if (e.newState === 'open') setTimeout(showHistory); });
+on('#erase-mask', 'click', () => { const { ops, soften, grow } = active(); closeUps = closeUps.then(() => erase([{ kind: 'group', mode: 'add', ops, soften, grow }])); });
 on('#undo', 'click', undo);
 on('#redo', 'click', redo);
 on('#invert', 'click', () => addOps({ kind: 'invert' }));
@@ -1867,7 +2312,7 @@ for (const [id, side] of [['#out-w', 'w'], ['#out-h', 'h']]) on(id, 'change', e 
 for (const id of ['#size', '#softness', '#strength']) on(id, 'input', draw);
 on('#quality', 'input', e => { $('#quality-out').textContent = e.target.value; weighSoon(); });
 
-const KEYS = { v: 'smart', b: 'brush', l: 'lasso', r: 'shape', c: 'colour', g: 'linear', o: 'radial', y: 'ray', t: 'text', h: 'edges', j: 'heal' };
+const KEYS = { m: 'move', i: 'lamp', x: 'erase', v: 'smart', b: 'brush', l: 'lasso', r: 'shape', c: 'colour', g: 'linear', o: 'radial', y: 'ray', t: 'text', h: 'edges', j: 'heal' };
 const COMMANDS = { open: pickFile, export: exportFile, save: () => saveProject(), saveAs: () => saveProject(true), many: () => { if (photo) $('#files').click(); }, undo, redo };
 addEventListener('keydown', e => {
   if (e.target.matches('input[type=number], input[type=text]')) return;
@@ -1876,15 +2321,17 @@ addEventListener('keydown', e => {
     const command = { o: 'open', e: 'export', s: e.shiftKey ? 'saveAs' : 'save', z: e.shiftKey ? 'redo' : 'undo', y: 'redo' }[k];
     if (command) { e.preventDefault(); if (!e.repeat || /do$/.test(command)) COMMANDS[command](); }
     if (k === '0') { e.preventDefault(); fit(); }
+    if (['+', '=', '-'].includes(k)) { e.preventDefault(); zoomBy(k === '-' ? 0.8 : 1.25); }
     return;
   }
   if (!photo || e.target.matches('select')) return;
   if (KEYS[k]) setTool(KEYS[k]);
   if (k === '\\') compare(true);
   if (k === '[' || k === ']') { $('#size').value = +$('#size').value + (k === ']' ? 4 : -4); draw(); }
-  if (k === ' ' && !e.target.closest('button, input')) { e.preventDefault(); spaceDown = true; view.style.cursor = 'grab'; }
+  if (k === ' ' && !e.target.closest('button, input')) { e.preventDefault(); spaceDown = true; cursor(); }
+  if (wipe !== null && /^arrow(left|right)$/.test(k) && !e.target.matches('input')) { wipe = Math.min(1, Math.max(0, wipe + (k === 'arrowleft' ? -0.02 : 0.02))); draw(); }
 });
-addEventListener('keyup', e => { if (e.key === '\\') compare(false); if (e.key === ' ') { spaceDown = false; view.style.cursor = opt.mode === 'mask' ? 'crosshair' : 'default'; } });
+addEventListener('keyup', e => { if (e.key === '\\') compare(false); if (e.key === ' ') { spaceDown = false; cursor(); } });
 addEventListener('blur', () => compare(false)); // the key release goes to another window
 addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drop'); });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });

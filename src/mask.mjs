@@ -167,3 +167,26 @@ export function isBackdrop(logits, n, near, sky, size) {
   }
   return above / all > 0.5 || inside / all < outside / (n * n - all) || Math.min(left, right) > n / 2;
 }
+
+// True for ground, bushes and other surroundings that are near but are no subject: they run along the borders of the
+// picture, or reach from near to far. `depthAt` gives the nearness of a pixel of the mask.
+export function isGround(logits, size, depthAt) {
+  const side = at => { let k = 0; for (let j = 0; j < size; j++) k += logits[at(j)] > 0; return k / size; }, last = size - 1;
+  const bottom = side(j => last * size + j), edge = bottom + side(j => j) + side(j => j * size) + side(j => j * size + last), b = bounds(logits, size);
+  let n = 0, sum = 0, squares = 0;
+  logits.forEach((v, i) => { if (v > 0) { const d = depthAt(i); n++; sum += d; squares += d * d; } });
+  const uneven = n ? Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2)) : 0, fill = b ? b.area / b.w / b.h : 0;
+  return bottom > 0.9 || edge > 1.2 || (edge > 0.8 && fill < 0.5) || (edge > 0.3 && uneven > 0.18);
+}
+// Places that are nearer than what is around them, the clearest first, as fractions of the picture. Whatever `known`
+// holds is left out, so that a large thing does not hide a small one next to it.
+export function standouts(near, size, known = new Uint8Array(size * size), most = 14, cells = 64) {
+  const blur = map => boxBlur(map, size, size, Math.round(size / 10)), share = blur(Float32Array.from(known, v => 1 - v)), blurred = blur(near.map((v, i) => v * (1 - known[i]))), spots = [];
+  for (let y = 0; y < cells; y++) for (let x = 0; x < cells; x++) {
+    const i = Math.floor((y + 0.5) / cells * size) * size + Math.floor((x + 0.5) / cells * size), by = near[i] - blurred[i] / share[i];
+    if (!known[i] && by > 0.05) spots.push({ x: (x + 0.5) / cells, y: (y + 0.5) / cells, by });
+  }
+  const kept = [];
+  for (const s of spots.sort((a, b) => b.by - a.by)) if (kept.length < most && kept.every(k => Math.hypot(k.x - s.x, k.y - s.y) > 0.05)) kept.push(s);
+  return kept;
+}

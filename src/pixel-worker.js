@@ -1,4 +1,5 @@
 // Slow pixel work, off the UI thread. Each job runs in its own worker, which then closes and frees its memory.
+import { fillHole, grown } from './fill.mjs';
 import { healStroke, matte } from './pixels.mjs';
 import { boxBlur, resample, snapToEdges } from './mask.mjs';
 
@@ -29,6 +30,13 @@ const jobs = {
   refine({ photo, mask, brushed }) {
     const { data, width: w, height: h } = read(photo), hole = alphaOf(read(brushed).data), alpha = matte(data, alphaOf(read(mask).data), hole, w, h);
     return { image: picture(alpha.map((v, i) => v * hole[i]), w, h), hole: picture(hole, w, h) };
+  },
+  // Takes an object out. The hole is a little larger than its mask, so no rim of the object stays.
+  fill({ photo, mask, spread }) {
+    const { data, width: w, height: h } = read(photo), hole = grown(Uint8Array.from(alphaOf(read(mask).data), v => (v > 0.08 ? 1 : 0)), w, h, spread);
+    if (!fillHole(data, hole, w, h)) return null;
+    const soft = boxBlur(Float32Array.from(grown(hole, w, h, 2)), w, h, 2);
+    return picture(soft.map((v, i) => (hole[i] ? 1 : v)), w, h, data);
   },
   heal({ photo, pts, r }) {
     const { data, width: w, height: h } = read(photo), hole = healStroke(data, w, h, pts, r);

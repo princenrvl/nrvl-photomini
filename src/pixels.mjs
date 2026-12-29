@@ -108,3 +108,18 @@ export function healStroke(rgba, w, h, pts, r) {
   }
   return healed ? all : null;
 }
+
+// How strongly a lamp lights every part of a scene. `map` holds nearness (0 far, 1 near) with sides of `size`, and `values`
+// is the same at the size of the photo with exact edges. The lamp has a place, a reach and its own nearness `z`.
+export function lampLight({ map, size }, { values, w: vw, h: vh }, lamp, w, h) {
+  const long = Math.max(w, h), deep = 0.6, reach = Math.max(0.02, lamp.r), soft = boxBlur(boxBlur(map, size, size, 7), size, size, 7), out = new Float32Array(w * h), lz = lamp.z * deep + reach * 0.35;
+  const at = (x, y) => soft[Math.min(size - 1, Math.max(0, y)) * size + Math.min(size - 1, Math.max(0, x))];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const near = values[Math.floor((y + 0.5) / h * vh) * vw + Math.floor((x + 0.5) / w * vw)] / 255, mx = Math.floor((x + 0.5) / w * size), my = Math.floor((y + 0.5) / h * size);
+    // Which way the surface faces, from how fast nearness changes around it.
+    const nx = -(at(mx + 3, my) - at(mx - 3, my)) * deep * size / 6 * (long / w), ny = -(at(mx, my + 3) - at(mx, my - 3)) * deep * size / 6 * (long / h), nl = Math.hypot(nx, ny, 1);
+    const dx = (lamp.x * w - x) / long, dy = (lamp.y * h - y) / long, dz = lz - near * deep, d = Math.hypot(dx, dy, dz) || 1e-6, t = clamp01(1 - d / (reach * 2.2));
+    out[y * w + x] = clamp01(t * t * (3 - 2 * t) * 1.35 * (0.3 + 0.7 * Math.max(0, (dx * nx + dy * ny + dz) / nl / d)));
+  }
+  return out;
+}

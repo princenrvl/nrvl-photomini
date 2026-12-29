@@ -2,6 +2,22 @@
 
 Each section becomes the release notes that the app shows before it updates.
 
+## 0.1.6
+
+- Erase: click a thing and it disappears. Plain backgrounds work best.
+- Light: switch on a light and drag it around. Near things brighten more than far ones.
+- Bokeh: turns the lights behind your subject into soft discs.
+- Match a photo: copies the colours and mood of a picture you like.
+- Mask ideas: ready-made masks shown on your photo. Point at one to see it, click to use it.
+- All subjects: Behind subject, Text behind and Bokeh can keep several people or animals in front, not only the main one.
+- Moving photo: saves a short video with gentle depth.
+- Print sheet: puts several passport photos on 4 × 6 inch or A4 paper.
+- History shows every step and goes back to any of them. A before and after slider compares your work.
+- Move tool, zoom buttons and Fit, for looking around without masking.
+- Teach me: six short lessons on your own photo.
+- Finds subjects that sit off to one side.
+- Masking while zoomed in no longer jumps back to the whole photo.
+
 ## 0.1.5
 
 - Updates try again by themselves when the connection to GitHub drops, instead of stopping at the first error.

@@ -40,7 +40,8 @@ h1 span { font-weight: 450; font-stretch: 100%; color: var(--muted); margin-left
 main { display: flex; min-height: 0; }
 #tools { display: flex; flex-direction: column; gap: 2px; padding: 10px 6px; overflow: hidden auto; }
 #tools button { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 9px; }
-@media (max-height: 680px) { #tools { padding-block: 6px; } #tools button { padding-block: 4px; } }
+@media (max-height: 760px) { #tools { padding-block: 6px; } #tools button { padding-block: 5px; } }
+@media (max-height: 680px) { #tools { padding-block: 4px; gap: 0; } #tools button { padding-block: 3px; } }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 #filters { position: absolute; width: 0; height: 0; }
 #stage { position: relative; flex: 1; min-width: 0; margin: 10px 10px 10px 4px; }
@@ -107,7 +108,7 @@ footer > :last-child { justify-self: end; max-width: 100%; }
 #styles h3 { font-size: 13px; padding: 10px 10px 4px; }
 #styles #mine .group > :first-child { flex: 1; }
 #more { top: 52px; right: 12px; }
-#find { bottom: 96px; left: 120px; }
+#find { bottom: 118px; left: 120px; }
 #combine { top: 200px; right: 246px; }
 #combine select { width: 100%; margin-bottom: 6px; }
 :is(#find, #combine) p { padding: 2px 10px 6px; color: var(--muted); }
@@ -132,6 +133,34 @@ progress { width: 100%; accent-color: var(--accent); margin-top: 10px; }
 #notes { margin: 8px 0 14px; user-select: text; }
 #notes h3 { font-size: 13px; margin-top: 10px; }
 #notes ul { padding-left: 18px; }
-#toast { position: fixed; bottom: 130px; left: 50%; translate: -50% 0; max-width: 80vw; padding: 9px 14px; border-radius: 8px; background: #111; color: #fff; }
+#look { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
+#look button { padding: 4px 8px; }
+#zoom { min-width: 52px; font-variant-numeric: tabular-nums; }
+.empty #look { display: none; }
+#history { bottom: 176px; right: 262px; max-height: 46vh; overflow: auto; }
+body:not([data-mode=mask]) #history { right: 18px; }
+#history p, #lessons p { padding: 2px 10px 6px; color: var(--muted); }
+#history button, #lessons button { text-align: left; }
+#history .later { color: var(--muted); }
+#lessons { inset: 0; margin: auto; width: fit-content; height: fit-content; }
+#lesson { position: absolute; top: 8px; left: 8px; width: 270px; padding: 12px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--accent); }
+#lesson h2 { font-size: 15px; font-weight: 750; font-stretch: 108%; }
+#lesson-text { margin: 6px 0 10px; }
+#lesson .group { margin-left: -4px; }
+.here { outline: 2px solid var(--accent) !important; outline-offset: 2px; border-radius: 6px; }
+#ideas { display: grid; grid-template-columns: repeat(5, 112px); gap: 4px; max-height: min(420px, calc(100vh - 190px)); overflow: auto; }
+#ideas button { display: grid; gap: 3px; padding: 4px; text-align: left; }
+#ideas canvas { width: 104px; height: 70px; border-radius: 4px; }
+#ideas .wait canvas { opacity: .35; }
+#moving { width: min(720px, 92vw); }
+#moving-view { display: grid; place-items: center; margin: 10px 0; }
+#moving-view canvas { max-width: 100%; max-height: calc(100vh - 250px); border-radius: 6px; }
+#moving .row + .group, #moving progress + .group { margin-top: 10px; }
+#sheet { width: fit-content; max-width: 92vw; }
+#sheet-view { display: block; margin: 10px auto; max-width: 100%; max-height: calc(100vh - 230px); border: 1px solid var(--line); }
+#sheet p { max-width: 52ch; }
+#sheet select { width: 170px; }
+#toast { position: fixed; bottom: 172px; left: 50%; translate: -50% 0; max-width: 80vw; padding: 9px 14px; border-radius: 8px; background: #111; color: #fff; }
+@media (max-width: 960px) { #toast { bottom: 204px; } }
 #toast button { color: #fff; text-decoration: underline; padding: 0 0 0 10px; }
 #toast button:hover { background: none; }

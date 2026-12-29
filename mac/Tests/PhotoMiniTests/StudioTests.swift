@@ -266,6 +266,22 @@ let CHIP = Brain.Chip(rawValue: ProcessInfo.processInfo.environment["PHOTOMINI_C
         try await r.draw(900, 600, name: "kept.png", balls([(450, 300, 100)])); s.keeper.forgetNow(); r.set(\.brightness, 40); s.keepSoon(); for _ in 0..<100 where s.keeper.kept() == nil { try await Task.sleep(for: .milliseconds(50)) }; try #require(s.keeper.kept() != nil)
         let fresh = Studio(settings: UserDefaults(suiteName: r.out.lastPathComponent)!, folder: r.out.appending(path: "kept")); fresh.offerKept(); #expect(fresh.toast?.label != nil); fresh.toast?.action(); for _ in 0..<100 where fresh.photo == nil { try await Task.sleep(for: .milliseconds(50)) }; #expect(fresh.doc.masks[0].tone.brightness == 40 && fresh.dirty); s.keeper.forgetNow()
     }
+    /// Older graphics chips keep masks in four bytes. The picture must be the same.
+    @Test func masksLookTheSameOnOldGraphicsChips() throws {
+        let gpu = GPU.shared, usual = gpu.thinMasks
+        defer { gpu.thinMasks = usual }
+        let bytes = (0..<61 * 47).map { UInt8($0 * 7 % 256) }
+        let made = [true, false].map { thin in
+            gpu.thinMasks = thin
+            let m = gpu.mask(bytes, 61, 47), full = gpu.layer(61, 47), less = gpu.layer(20, 15)
+            gpu.draw(m.texture, on: full); gpu.draw(m.texture, on: less, alpha: 0.7)
+            return (gpu.read(m.texture, isMask: true), gpu.read(full), gpu.read(less), m.texture.pixelFormat)
+        }
+        #expect(made[0].3 != made[1].3)
+        #expect(made[0].0 == bytes && made[1].0 == bytes)
+        #expect(made[0].1 == made[1].1)
+        #expect(zip(made[0].2, made[1].2).allSatisfy { abs(Int($0) - Int($1)) <= 1 })
+    }
     @Test func readsUpdateNotes() {
         let list = Data(###"[{"tag_name":"v0.1.7","body":"## New\n- **Faster** masks","draft":false,"prerelease":false,"assets":[{"name":"PhotoMini-0.1.7-mac.zip","browser_download_url":"https://x.test/a.zip"},{"name":"latest-mac.yml","browser_download_url":"https://x.test/l.yml"}]},{"tag_name":"v0.1.10","body":"","draft":true,"prerelease":false,"assets":[]}]"###.utf8)
         #expect(readNews(list, now: "0.1.6")?.version == "0.1.7"); #expect(readNews(list, now: "0.1.6")?.zip != nil); #expect(readNews(list, now: "0.1.6")?.notes.first?.lines == ["Faster masks"]); #expect(readNews(list, now: "0.1.7") == nil); #expect(isNewer("0.1.10", than: "0.1.9"))

@@ -53,12 +53,15 @@ struct Uniforms {
     private var commands: MTLCommandBuffer?, encoder: MTLRenderCommandEncoder?, target: MTLTexture?
     private var pool: [MTLTexture] = []
     private let storage: MTLStorageMode
+    /// Whether a one-byte mask can be read as white. Old graphics chips stop the app when asked to, so they get four bytes.
+    var thinMasks: Bool
     var name: String { device.name }
 
     private init() {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { fatalError("This Mac has no Metal graphics") }
         self.device = device; self.queue = queue
         storage = device.hasUnifiedMemory ? .shared : .managed
+        thinMasks = device.supportsFamily(.mac2) || device.supportsFamily(.apple2)
         library = try! device.makeLibrary(source: shaderSource, options: nil)
     }
 
@@ -85,6 +88,11 @@ struct Uniforms {
     func mask(_ alpha: [Float], _ w: Int, _ h: Int) -> Picture { mask(alpha.map { UInt8(clamp($0) * 255) }, w, h) }
     func mask(_ bytes: [UInt8], _ w: Int, _ h: Int) -> Picture { bytes.withUnsafeBytes { upload($0.baseAddress!, w, h, stride: w, isMask: true) } }
     func upload(_ bytes: UnsafeRawPointer, _ w: Int, _ h: Int, stride: Int, isMask: Bool, small: Bool = true) -> Picture {
+        if isMask && !thinMasks {
+            var wide = [UInt8](repeating: 0, count: w * h * 4)
+            for y in 0..<h { for x in 0..<w { let v = bytes.load(fromByteOffset: y * stride + x, as: UInt8.self), i = (y * w + x) * 4; wide[i] = v; wide[i + 1] = v; wide[i + 2] = v; wide[i + 3] = v } }
+            return Picture(wide.withUnsafeBytes { upload($0.baseAddress!, w, h, stride: w * 4, isMask: false, small: small) }.texture, isMask: true)
+        }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: isMask ? .r8Unorm : .rgba8Unorm, width: w, height: h, mipmapped: small)
         d.usage = [.shaderRead, .renderTarget, .pixelFormatView]; d.storageMode = storage
         // A mask reads as white that is as solid as its one byte says.
@@ -108,6 +116,7 @@ struct Uniforms {
     }
     func read(_ l: Layer) -> [UInt8] { read(l.texture, isMask: false) }
     func read(_ t: MTLTexture, isMask: Bool) -> [UInt8] {
+        if isMask && t.pixelFormat == .rgba8Unorm { let p = read(t, isMask: false); return (0..<t.width * t.height).map { p[$0 * 4 + 3] } }
         endPass()
         if storage == .managed { let b = buffer().makeBlitCommandEncoder()!; b.synchronize(resource: t); b.endEncoding() }
         flush(wait: true)

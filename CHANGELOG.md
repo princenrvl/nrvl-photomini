@@ -2,6 +2,10 @@
 
 Each section becomes the release notes that the app shows before it updates.
 
+## 0.1.5
+
+- Updates try again by themselves when the connection to GitHub drops, instead of stopping at the first error.
+
 ## 0.1.4
 
 - Behind subject, Find subject and the quick styles no longer mistake grass, a wall or the ground for the subject.

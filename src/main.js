@@ -6,6 +6,7 @@ const { pathToFileURL } = require('node:url');
 const { promisify } = require('node:util');
 const path = require('node:path');
 const { autoUpdater } = require('electron-updater');
+const { retry } = require('./retry.js');
 
 const run = promisify(execFile);
 const ROOT = path.join(__dirname, '..');
@@ -167,17 +168,19 @@ autoUpdater.fullChangelog = true;
 autoUpdater.on('download-progress', p => send('update-progress', Math.round(p.percent)));
 autoUpdater.on('error', () => {}); // callers handle the rejected promise; without a listener this would crash
 
+const online = job => retry(job, () => autoUpdater.netSession.clearHostResolverCache());
+
 async function checkForUpdate(asked) {
   try {
     if (!app.isPackaged) throw new Error('Updates only work in the installed app');
-    const result = await autoUpdater.checkForUpdates();
+    const result = await online(() => autoUpdater.checkForUpdates());
     if (result?.isUpdateAvailable) {
       const { version, releaseNotes } = result.updateInfo;
       const notes = Array.isArray(releaseNotes) ? releaseNotes : [{ version, note: releaseNotes ?? '' }];
       send('update', { version, notes });
     } else if (asked) dialog.showMessageBox(win, { message: 'PhotoMini is up to date', detail: `Version ${app.getVersion()}` });
   } catch (error) {
-    if (asked) dialog.showMessageBox(win, { type: 'warning', message: 'Could not check for updates', detail: error.message.slice(0, 200) });
+    if (asked) dialog.showMessageBox(win, { type: 'warning', message: 'Could not check for updates', detail: error.message.includes('net::ERR_') ? 'PhotoMini could not reach GitHub. Check your internet connection, then try again.' : error.message.slice(0, 200) });
   }
 }
 
@@ -198,7 +201,7 @@ async function installOnMac(zip) {
 }
 ipcMain.handle('install-update', async () => {
   try {
-    const [file] = await autoUpdater.downloadUpdate();
+    const [file] = await online(() => autoUpdater.downloadUpdate());
     if (!discard()) return 'cancelled'; // asked after the download, because editing goes on during it
     if (mac) await installOnMac(file);
     else { dirty = false; autoUpdater.quitAndInstall(true, true); }

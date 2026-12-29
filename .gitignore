@@ -2,3 +2,6 @@ node_modules/
 models/
 dist/
 .DS_Store
+mac/.build/
+mac/Models/
+mac/dist/

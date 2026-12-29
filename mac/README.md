@@ -1,0 +1,11 @@
+# PhotoMini for Mac, native
+
+The same app as in the folder above, written in Swift with SwiftUI, Metal and Core ML. It needs macOS 15 or newer. It is not released yet; the version to download is still the one in the main README.
+
+```
+tools/models.sh        # once: converts the models (needs Python 3)
+swift test             # checks
+tools/bundle.sh        # builds dist/PhotoMini Native.app, which can live next to PhotoMini
+```
+
+`tools/parity.mjs` and `ParityTests` compare its pictures and project files with the first version.

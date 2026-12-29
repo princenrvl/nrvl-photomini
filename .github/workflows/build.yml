@@ -4,14 +4,9 @@ on:
   pull_request:
 permissions: { contents: read }
 jobs:
-  app:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-latest, binary: dist/mac-arm64/PhotoMini.app/Contents/MacOS/PhotoMini }
-          - { os: windows-latest, binary: dist/win-unpacked/PhotoMini.exe }
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-latest
+    env: { APP: dist/win-unpacked/PhotoMini.exe }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -23,23 +18,70 @@ jobs:
         with: { path: models, key: "models-${{ hashFiles('scripts/models.json') }}" }
       - run: npm run models
       - run: npm run dist
-      - run: node test/smoke.mjs ${{ matrix.binary }} --device cpu --shots shots
-      - run: node test/features.mjs ${{ matrix.binary }} --device cpu --shots shots/features
-      - run: node test/tools.mjs ${{ matrix.binary }} --device cpu --shots shots/tools
+      - run: node test/smoke.mjs ${{ env.APP }} --device cpu --shots shots
+        shell: bash
+      - run: node test/features.mjs ${{ env.APP }} --device cpu --shots shots/features
+        shell: bash
+      - run: node test/tools.mjs ${{ env.APP }} --device cpu --shots shots/tools
+        shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "shots-${{ matrix.os }}", path: shots }
+        with: { name: shots-windows, path: shots }
       - uses: actions/upload-artifact@v4
         with:
-          name: installers-${{ matrix.os }}
+          name: installers-windows
           compression-level: 0
           path: |
             dist/PhotoMini-*
             dist/latest*.yml
+  mac:
+    runs-on: xcode-27
+    env: { DEVELOPER_DIR: /Applications/Xcode_27.3.app, PHOTOMINI_CHIP: cpu, PHOTOMINI_SHOTS: "${{ github.workspace }}/shots" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - run: npm ci
+      - uses: actions/cache@v4
+        with: { path: models, key: "models-${{ hashFiles('scripts/models.json') }}" }
+      - run: npm run models
+      - run: mac/tools/models.sh
+      - run: mac/tools/bundle.sh public
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-mac
+          compression-level: 0
+          path: |
+            mac/dist/PhotoMini-*
+            mac/dist/latest-mac.yml
+      - run: mkdir -p shots && swift test --package-path mac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots-mac, path: shots }
+  # The finished app opens a photo, masks it and saves it on the oldest system it supports, on both kinds of Mac.
+  mac-app:
+    needs: mac
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-15, macos-15-intel] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { name: installers-mac, path: files }
+      - run: |
+          ditto -x -k files/PhotoMini-*-mac.zip app
+          PHOTOMINI_OPEN="$PWD/test/fixtures/coffee.png" PHOTOMINI_CHECK="$PWD/cutout.png" app/PhotoMini.app/Contents/MacOS/PhotoMini
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "cutout-${{ matrix.os }}", path: cutout.png }
   # A v* tag becomes a draft release with its changelog section as notes. Publishing it is a human decision.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: app
+    needs: [windows, mac, mac-app]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ github.ref_name }}" }

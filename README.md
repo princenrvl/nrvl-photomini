@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/princenrvl/nrvl-photomini/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/princenrvl/nrvl-photomini?label=download&color=e8483a"></a>
-  <img alt="macOS 13 or newer" src="https://img.shields.io/badge/macOS-13%2B-111111">
+  <img alt="macOS 15 or newer" src="https://img.shields.io/badge/macOS-15%2B-111111">
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-111111">
   <img alt="Apple silicon and Intel" src="https://img.shields.io/badge/Mac-Apple%20silicon%20%2B%20Intel-111111">
   <img alt="Windows x64 and ARM" src="https://img.shields.io/badge/PC-x64%20%2B%20ARM-111111">
@@ -166,13 +166,16 @@ Straighten, tilt, turn and flip. Ready sizes keep the subject in the frame:
 
 ## Speed
 
-Measured on a laptop GPU with a 7680 × 4320 photo: it opens in about 0.2 s, is ready to mask within a second, and exports in about 0.4 s.
+Measured on an Apple silicon laptop with a 7680 × 4320 photo: it opens in about 0.3 s, is ready to mask about 3 s after a cold start, and exports in about 0.7 s.
 
-PhotoMini finds your GPU and NPU at startup and uses the GPU first. If that is missing or slow it tries the NPU, then the CPU. Click the chip name at the bottom left to choose yourself. The NPU works on Apple silicon Macs, and on Windows where the system supports WebNN. Its first start can take around 20 seconds.
+PhotoMini finds your GPU and NPU at startup. Click the chip name at the bottom left to choose one yourself.
+
+- **Mac:** masking starts on the GPU. On Apple silicon with macOS 27 or newer it then moves to the NPU, which takes a minute or two to get ready the first time. The GPU takes over if the NPU fails. On older systems you can choose the NPU yourself.
+- **Windows:** the GPU comes first, then the NPU where the system supports WebNN, then the CPU.
 
 ## Install
 
-Installers are on the [releases page](https://github.com/princenrvl/nrvl-photomini/releases).
+Installers are on the [releases page](https://github.com/princenrvl/nrvl-photomini/releases). The Mac download works on Apple silicon and Intel and needs macOS 15 or newer. For macOS 13 and 14, use [version 0.1.6](https://github.com/princenrvl/nrvl-photomini/releases/tag/v0.1.6).
 
 PhotoMini is not signed with a paid Apple or Microsoft certificate yet, so your system asks once:
 
@@ -183,7 +186,7 @@ When a new version is out, the app shows what changed and updates itself if you 
 
 ## Build it yourself
 
-You need Node.js 22 or newer.
+The Mac app is written in Swift and lives in [mac](mac/README.md). The Windows app uses Electron and needs Node.js 22 or newer:
 
 ```bash
 npm install
@@ -191,9 +194,9 @@ npm run models   # downloads the 124 MB of models, checked by SHA-256
 npm start
 ```
 
-`npm test` runs the unit tests, `npm run smoke`, `npm run features` and `npm run tools` drive the real app, and `npm run dist` builds installers.
+`npm test` runs the unit tests, `npm run smoke`, `npm run features` and `npm run tools` drive the real app, and `npm run dist` builds the Windows installers.
 
-To release: raise the last number of `version` in `package.json` (0.1.1, 0.1.2, 0.1.3), add notes to `CHANGELOG.md`, and push a matching `v` tag. GitHub Actions tests both systems and prepares a draft release with those notes. Publish it when you are happy with it.
+To release: raise the last number of `version` in `package.json` (0.1.1, 0.1.2, 0.1.3), add notes to `CHANGELOG.md`, and push a matching `v` tag. GitHub Actions tests both apps and prepares a draft release with those notes. Publish it when you are happy with it.
 
 ## Limits
 

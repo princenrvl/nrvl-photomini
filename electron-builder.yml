@@ -21,12 +21,6 @@ files:
 electronLanguages: [en, en-US]
 fileAssociations: [{ ext: photomini, name: PhotoMini project, role: Editor }]
 artifactName: PhotoMini-${version}-${os}-${arch}.${ext}
-mac:
-  category: public.app-category.photography
-  icon: build/icon.icns
-  identity: '-' # ad-hoc: runs on Apple silicon, but Gatekeeper asks once
-  hardenedRuntime: false
-  target: [{ target: dmg, arch: [arm64, x64] }, { target: zip, arch: [arm64, x64] }]
 win:
   icon: build/icon.ico
   target: [{ target: nsis, arch: [x64, arm64] }]

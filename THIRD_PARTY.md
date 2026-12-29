@@ -1,5 +1,7 @@
 # Third-party work in PhotoMini
 
+The Mac app contains the three models, converted to Core ML, the typeface and the filters. The other software in this table is only in the Windows app.
+
 | Part | Licence |
 | --- | --- |
 | [SAM 2.1 Hiera Tiny](https://github.com/facebookresearch/sam2) by Meta, [ONNX conversion](https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |

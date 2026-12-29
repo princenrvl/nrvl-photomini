@@ -291,7 +291,7 @@ struct Press { var shift = false, option = false, middle = false }
                 running = c
                 if c == .cpu && chip != .cpu { say("This Mac could not run masking on the GPU, so it uses the CPU.") }
                 ai = .ready
-                if (chip == .auto || chip == .npu) && Brain.hasNPU { preparing = true; Task { await moveToNPU(ticket) } }
+                if chip == .auto ? Brain.prefersNPU : chip == .npu && Brain.hasNPU { preparing = true; Task { await moveToNPU(ticket) } }
                 return await readPhoto()
             } catch { print("\(c.rawValue) unavailable: \(error.localizedDescription)"); if ticket != starting { return } }
         }

@@ -267,8 +267,8 @@ let CHIP = Brain.Chip(rawValue: ProcessInfo.processInfo.environment["PHOTOMINI_C
         let fresh = Studio(settings: UserDefaults(suiteName: r.out.lastPathComponent)!, folder: r.out.appending(path: "kept")); fresh.offerKept(); #expect(fresh.toast?.label != nil); fresh.toast?.action(); for _ in 0..<100 where fresh.photo == nil { try await Task.sleep(for: .milliseconds(50)) }; #expect(fresh.doc.masks[0].tone.brightness == 40 && fresh.dirty); s.keeper.forgetNow()
     }
     @Test func readsUpdateNotes() {
-        let list = Data(###"[{"tag_name":"v0.1.7","body":"## New\n- **Faster** masks","draft":false,"prerelease":false,"assets":[{"name":"PhotoMini-0.1.7-mac-arm64.zip","browser_download_url":"https://x.test/a.zip"},{"name":"latest-mac.yml","browser_download_url":"https://x.test/l.yml"}]},{"tag_name":"v0.1.10","body":"","draft":true,"prerelease":false,"assets":[]}]"###.utf8)
-        #expect(readNews(list, now: "0.1.6")?.version == "0.1.7"); #expect(readNews(list, now: "0.1.6")?.notes.first?.lines == ["Faster masks"]); #expect(readNews(list, now: "0.1.7") == nil); #expect(isNewer("0.1.10", than: "0.1.9"))
+        let list = Data(###"[{"tag_name":"v0.1.7","body":"## New\n- **Faster** masks","draft":false,"prerelease":false,"assets":[{"name":"PhotoMini-0.1.7-mac.zip","browser_download_url":"https://x.test/a.zip"},{"name":"latest-mac.yml","browser_download_url":"https://x.test/l.yml"}]},{"tag_name":"v0.1.10","body":"","draft":true,"prerelease":false,"assets":[]}]"###.utf8)
+        #expect(readNews(list, now: "0.1.6")?.version == "0.1.7"); #expect(readNews(list, now: "0.1.6")?.zip != nil); #expect(readNews(list, now: "0.1.6")?.notes.first?.lines == ["Faster masks"]); #expect(readNews(list, now: "0.1.7") == nil); #expect(isNewer("0.1.10", than: "0.1.9"))
         #expect(checksum("files:\n  - url: a.zip\n    sha512: AAA==\n    size: 1\n  - url: b.zip\n    sha512: BBB==\n", "b.zip") == "BBB==")
     }
 }

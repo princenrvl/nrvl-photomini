@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds PhotoMini.app into mac/dist. Usage: tools/bundle.sh [test|public]
+# Builds PhotoMini.app into mac/dist. Usage: tools/bundle.sh [test|public]. The public one also gets its downloads.
 # A test build has its own name, identifier and saved data, so it lives next to the public app.
 set -eu
 cd "$(dirname "$0")/.."
@@ -50,3 +50,29 @@ codesign --force --sign - "$app"
 # Nothing about the computer that built the app may be inside it.
 if strings -a "$app/Contents/MacOS/PhotoMini" | grep -q "/Users/"; then echo "The app contains a home folder path."; exit 1; fi
 du -sh "$app"
+[ "$kind" = public ] || exit 0
+
+cd dist
+file="PhotoMini-$version-mac"
+rm -rf "$file".* latest-mac.yml disk
+ditto -c -k --norsrc --keepParent PhotoMini.app "$file.zip"
+mkdir disk && cp -R PhotoMini.app disk/ && ln -s /Applications disk/Applications
+hdiutil create -quiet -volname "PhotoMini $version" -srcfolder disk -format ULFO "$file.dmg"
+rm -rf disk
+sum() { openssl dgst -sha512 -binary "$1" | base64 | tr -d '\n'; }
+# Version 0.1.6 and older read this file too. 24 is the system core of macOS 15, so older Macs are not offered the update.
+cat > latest-mac.yml <<YML
+version: $version
+files:
+  - url: $file.zip
+    sha512: $(sum "$file.zip")
+    size: $(stat -f %z "$file.zip")
+  - url: $file.dmg
+    sha512: $(sum "$file.dmg")
+    size: $(stat -f %z "$file.dmg")
+path: $file.zip
+sha512: $(sum "$file.zip")
+minimumSystemVersion: 24.0.0
+releaseDate: '$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'
+YML
+ls -l "$file".*

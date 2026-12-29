@@ -16,16 +16,11 @@ func readNews(_ data: Data, now: String) -> News? {
     func version(_ r: Release) -> String { String(r.tag_name.drop { $0 == "v" }) }
     let all = ((try? JSONDecoder().decode([Release].self, from: data)) ?? []).filter { !$0.draft && !$0.prerelease && isNewer(version($0), than: now) }.sorted { isNewer(version($0), than: version($1)) }
     guard let first = all.first else { return nil }
-    #if arch(arm64)
-    let chip = "arm64"
-    #else
-    let chip = "x64"
-    #endif
     let notes = all.map { r -> (String, [String]) in
         let lines = (r.body ?? "").split(whereSeparator: \.isNewline).map(String.init).filter { !$0.hasPrefix("#") }.map { $0.replacing(#/^[-*]\s+/#, with: "").replacing(#/[*_`]/#, with: "").trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         return (version(r), lines.isEmpty ? ["Fixes and improvements."] : lines)
     }
-    return News(version: version(first), notes: notes, zip: first.assets.first { $0.name.hasSuffix("mac-\(chip).zip") }?.browser_download_url, sum: first.assets.first { $0.name == "latest-mac.yml" }?.browser_download_url)
+    return News(version: version(first), notes: notes, zip: first.assets.first { $0.name.hasSuffix("-mac.zip") }?.browser_download_url, sum: first.assets.first { $0.name == "latest-mac.yml" }?.browser_download_url)
 }
 /// The SHA-512 that the release lists for a file.
 func checksum(_ yml: String, _ name: String) -> String? {

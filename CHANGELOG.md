@@ -2,6 +2,15 @@
 
 Each section becomes the release notes that the app shows before it updates.
 
+## 0.1.7
+
+- Mac: PhotoMini is rewritten as a native Mac app. The download is less than half the size.
+- Mac: needs macOS 15 or newer. On macOS 13 and 14, keep using 0.1.6.
+- Mac: masking can run on the Neural Engine of Apple chips, with the graphics chip as a backup. The first start prepares it in the background, which takes a minute or two.
+- Mac: exports JPEG, HEIC and PNG. HEIC replaces WebP.
+- Mac: projects open as before. Looks you saved, your theme and unsaved work do not move over. Before you update, save your work, and save each look you want to keep as a style file.
+- Windows: no changes.
+
 ## 0.1.6
 
 - Erase: click a thing and it disappears. Plain backgrounds work best.

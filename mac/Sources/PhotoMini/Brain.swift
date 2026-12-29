@@ -29,6 +29,9 @@ private final class Models: @unchecked Sendable { // only used by one job at a t
 actor Brain {
     enum Chip: String, CaseIterable, Sendable { case auto, npu, gpu, cpu }
     static let hasNPU = MLComputeDevice.allComputeDevices.contains { if case .neuralEngine = $0 { true } else { false } }
+    /// The NPU compiler belongs to macOS, and one that gets stuck keeps a core busy until a restart. So the app only
+    /// chooses the NPU by itself on systems where it was tested.
+    static var prefersNPU: Bool { if #available(macOS 27, *) { hasNPU } else { false } }
     private var models = Models(.gpu), seen: [String: MLMultiArray]?
     var chip: Chip { models.chip }
     private let mean: [Float] = [0.485, 0.456, 0.406], deviation: [Float] = [0.229, 0.224, 0.225]

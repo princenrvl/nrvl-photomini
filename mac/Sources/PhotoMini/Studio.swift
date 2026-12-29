@@ -507,6 +507,7 @@ struct Press { var shift = false, option = false, middle = false }
     private func onWipe(_ s: Point) -> Bool { guard let wipe, mode != .crop else { return false }; let r = cropRect; return abs(s.x - cam.x - (r.x + r.w * wipe) * cam.s) < 16 * density }
 
     func pointerDown(_ s: Point, _ press: Press = Press()) {
+        chipAt = s
         guard photo != nil else { return }
         let p = mode == .crop ? framePoint(s) : photoPoint(s), sub = press.option || (action == .sub && tool != .smart), mode: Op.Mode = sub ? .sub : action == .and && tool != .smart ? .and : .add
         if !press.middle && !spaceDown && onWipe(s) { drag = Drag(wipe: true); return }

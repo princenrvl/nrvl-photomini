@@ -265,8 +265,9 @@ struct Press { var shift = false, option = false, middle = false }
         }
         return switch mode { case .mask: tool.hint; case .crop: "Drag the frame or its handles. You can change it later."; case .resize: "Sets the size of the exported file."; case .compress: "The photo above shows the real compressed result." }
     }
-    var chipInfo: String { switch ai { case .loading: "Starting masking…"; case .failed: "Smart masking unavailable"; default: "Masking on \(chip == .cpu || onCPU ? "CPU" : "GPU, \(gpu.name)")" } }
-    var onCPU = false
+    var chipInfo: String { switch ai { case .loading: "Starting masking…"; case .failed: "Smart masking unavailable"; default: "Masking on \(running == .gpu && !preparing ? "GPU, \(gpu.name)" : running.rawValue.uppercased())\(preparing ? ", NPU getting ready" : "")" } }
+    var running = Brain.Chip.gpu
+    var preparing = false
     func showChip(_ press: Press = Press()) {
         let shown = mode == .mask && pointer != nil && drag == nil && (tool.finds ? hover != nil || ai != .ready : tool == .colour)
         guard shown else { if chipText != nil { chipText = nil }; return }
@@ -282,18 +283,29 @@ struct Press { var shift = false, option = false, middle = false }
     func startAI() async {
         starting += 1
         let ticket = starting // choosing another chip meanwhile makes this run stop
-        ai = .loading; onCPU = false
+        ai = .loading; preparing = false
         for c in chip == .cpu ? [Brain.Chip.cpu] : [.gpu, .cpu] {
             do {
                 try await brain.load(c)
                 if ticket != starting { return }
-                onCPU = c == .cpu
-                if onCPU && chip == .gpu { say("This Mac could not run masking on the GPU, so it uses the CPU.") }
+                running = c
+                if c == .cpu && chip != .cpu { say("This Mac could not run masking on the GPU, so it uses the CPU.") }
                 ai = .ready
+                if (chip == .auto || chip == .npu) && Brain.hasNPU { preparing = true; Task { await moveToNPU(ticket) } }
                 return await readPhoto()
             } catch { print("\(c.rawValue) unavailable: \(error.localizedDescription)"); if ticket != starting { return } }
         }
         ai = .failed
+    }
+    /// Masking starts on the graphics chip at once and moves to the NPU when that is ready.
+    private func moveToNPU(_ ticket: Int) async {
+        do { try await brain.moveToNPU { self.starting == ticket } } catch {
+            print("npu unavailable: \(error.localizedDescription)")
+            if ticket == starting && chip == .npu { say("This Mac could not run masking on the NPU, so it uses the \(running.rawValue.uppercased()).") }
+        }
+        guard ticket == starting else { return }
+        preparing = false
+        running = await brain.chip
     }
     func readPhoto() async {
         guard let mine = photo, ai != .loading, ai != .failed else { return }
@@ -301,7 +313,9 @@ struct Press { var shift = false, option = false, middle = false }
         let ticket = reading
         ai = .reading
         do { try await brain.look(tile(mine, .whole, 1024, 1024, grey: true)) } catch { if ticket == reading { ai = .failed; say("Smart masking stopped: \(error.localizedDescription)") }; return }
+        let used = await brain.chip
         guard ticket == reading else { return }
+        running = used
         ai = .ready
         showChip()
         if let pointer { lookAt(pointer) }

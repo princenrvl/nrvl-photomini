@@ -42,6 +42,8 @@ struct Shot {
 func near(_ a: [Int], _ b: [Int], _ d: Int = 3) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) <= d } }
 func light(_ c: [Int]) -> Int { c[0] + c[1] + c[2] }
 
+/// The chip to test masking on: gpu, unless PHOTOMINI_CHIP says npu.
+let CHIP = Brain.Chip(rawValue: ProcessInfo.processInfo.environment["PHOTOMINI_CHIP"] ?? "") ?? .gpu
 @MainActor final class Rig {
     let s: Studio, out: URL
     static let shared = Rig()
@@ -55,9 +57,10 @@ func light(_ c: [Int]) -> Int { c[0] + c[1] + c[2] }
         s.resized(1600, 1000, 2)
     }
     func ready() async throws {
-        if s.ai == .loading { await s.startAI() }
-        for _ in 0..<600 where s.ai != .ready { try await Task.sleep(for: .milliseconds(50)) }
+        if s.ai == .loading { s.chip = CHIP; await s.startAI() }
+        for _ in 0..<4800 where s.ai != .ready || s.preparing { try await Task.sleep(for: .milliseconds(50)) }
         #expect(s.ai == .ready)
+        if CHIP == .npu { let now = await s.brain.chip; #expect(now == .npu, "the NPU gave up") }
     }
     /// Opens a photo with every choice back at its start.
     func open(_ data: Data, _ name: String = "test.png") async throws {
@@ -197,6 +200,15 @@ func light(_ c: [Int]) -> Int { c[0] + c[1] + c[2] }
         await s.pickSize("print-35x45"); #expect(s.outSize == (413, 531)); #expect(s.toast?.text.contains("No face") == true, "\(s.toast?.text ?? "none")");
         s.setMode(.crop); await s.openSheet(); #expect(s.panel == .sheet && s.sheet != nil); #expect(s.sheetNote.hasPrefix("8 photos of 35 × 45 mm"), "\(s.sheetNote)")
         await s.saveSheet(); let d = try r.saved("face-print-sheet.jpg"), src = CGImageSourceCreateWithData(d as CFData, nil)!, info = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as! [CFString: Any]; #expect(info[kCGImagePropertyDPIWidth] as? Double == 300); s.panel = nil
+    }
+    @Test(.enabled(if: CHIP == .npu)) func fallsBackToTheGraphicsChip() async throws {
+        let brain = Brain()
+        try await brain.moveToNPU { true }
+        #expect(await brain.chip == .npu)
+        await #expect(throws: (any Error).self) { try await brain.look(Tile(rgba: [UInt8](repeating: 9, count: 256), w: 8, h: 8)) } // the wrong size stops the NPU
+        #expect(await brain.chip == .gpu)
+        try await brain.look(Tile(rgba: [UInt8](repeating: 9, count: 1 << 22), w: 1024, h: 1024))
+        _ = try await brain.predict(Prompt(points: [Point(0.5, 0.5)]))
     }
     @Test func masksOnTheProcessorAlone() async throws {
         let before = s.chip

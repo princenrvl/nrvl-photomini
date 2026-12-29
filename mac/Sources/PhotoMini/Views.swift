@@ -406,7 +406,7 @@ struct Footer: View {
             Button(s.chipInfo) { s.popup = .devices }.buttonStyle(Flat(pad: 6)).pop(s, .devices, .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Mask on").foregroundStyle(s.theme.muted).padding(.horizontal, 10)
-                    ForEach([("Auto", "Uses the graphics chip when it can", Brain.Chip.auto), ("GPU", s.gpu.name, .gpu), ("CPU", "Works everywhere, slowest", .cpu)], id: \.0) { n, a, c in Item(n, a, on: s.chip == c) { s.popup = nil; s.setChip(c) } }
+                    ForEach([("Auto", Brain.hasNPU ? "NPU, with the GPU as a backup" : "GPU, with the CPU as a backup", Brain.Chip.auto)] + (Brain.hasNPU ? [("NPU", "Uses less power. Takes a minute or two the first time", .npu)] : []) + [("GPU", s.gpu.name, .gpu), ("CPU", "Works everywhere, slowest", .cpu)], id: \.0) { n, a, c in Item(n, a, on: s.chip == c) { s.popup = nil; s.setChip(c) } }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             Text(s.hint).foregroundStyle(s.theme.ink).lineLimit(1).layoutPriority(1)

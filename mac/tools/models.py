@@ -159,6 +159,47 @@ def simplify(source, out, dims, fix=lambda m: m):
     for k, v in dims.items(): o.add_free_dimension_override_by_name(k, v)
     ort.InferenceSession(str(wide), o, providers=['CPUExecutionProvider'], disabled_optimizers=['MatMulAddFusion'])
 
+B='/vision_encoder/backbone/'
+def cut(m,ins,outs):
+    """The part of the graph between `ins` and `outs`, both {old name: new name}."""
+    g=m.graph; maker={o:n for n in g.node for o in n.output}; need=set(); todo=list(outs)
+    while todo:
+        x=todo.pop()
+        if x in ins or x not in maker or id(maker[x]) in need: continue
+        need.add(id(maker[x])); todo+=[i for i in maker[x].input if i]
+    nodes=[]; new={**ins,**outs}
+    for n in g.node:
+        if id(n) not in need: continue
+        c=onnx.NodeProto(); c.CopyFrom(n); c.input[:]=[new.get(i,i) for i in n.input]; c.output[:]=[new.get(o,o) for o in n.output]; nodes.append(c)
+    return nodes
+def model(m,nodes,ins,outs,path,more=()):
+    used={i for n in nodes for i in n.input}; init=[t for t in m.graph.initializer if t.name in used]+list(more)
+    v=lambda d:[helper.make_tensor_value_info(n,T.FLOAT,s) for n,s in d]
+    r=helper.make_model(helper.make_graph(nodes,path.stem,v(ins),v(outs),init),opset_imports=m.opset_import); r.ir_version=m.ir_version; onnx.save(onnx.shape_inference.infer_shapes(r),str(path))
+def narrow(a,rows):
+    """The shape of one strip instead of the whole photo."""
+    a=a.tolist()
+    if len(a)==6: a[1]=rows
+    elif a[0]==1024: a[0]=32*rows
+    elif len(a)==4 and a[0]==1 and a[1]==a[2]: a[1]=a[1]*rows//32
+    return np.array(a,np.int64)
+def pieces(m,work,rows=2):
+    """The photo reader in three parts: `start`, `strip` for every two rows of tiles, `end`. The NPU cannot be prepared for 1024 tiles at once."""
+    k=32//rows; h=8*rows; P=B+'Add_1'; X=B+'blocks.3/Add_5_output_0'
+    n=cut(m,{},{P:'p'}); n.append(helper.make_node('Split',['p'],[f's{i}' for i in range(k)],axis=2,num_outputs=k) if m.opset_import[0].version>=18 else helper.make_node('Split',['p'],[f's{i}' for i in range(k)],axis=2))
+    model(m,n,[('pixel_values',[1,3,1024,1024])],[(f's{i}',[1,96,h,256]) for i in range(k)],work/'start.onnx')
+    n=cut(m,{P:'s'},{X:'x','image_embeddings.0':'a','image_embeddings.1':'b'}); I={t.name:t for t in m.graph.initializer}; more=[]
+    for c in n:
+        if c.op_type=='Reshape':
+            old=nh.to_array(I[c.input[1]]); new=narrow(old,rows)
+            if c.output[0].startswith('image_embeddings.0'): new=np.array([1,32,h,256])
+            if c.output[0].startswith('image_embeddings.1'): new=np.array([1,64,h//2,128])
+            c.input[1]=c.output[0]+'_shape'; more.append(nh.from_array(new.astype(np.int64),c.input[1]))
+    model(m,n,[('s',[1,96,h,256])],[('x',[1,h//4,64,384]),('a',[1,32,h,256]),('b',[1,64,h//2,128])],work/'strip.onnx',more)
+    J=lambda q,o,ax:helper.make_node('Concat',[f'{q}{i}' for i in range(k)],[o],axis=ax)
+    n=[J('x','xs',1),J('a','image_embeddings_0',2),J('b','image_embeddings_1',2)]+cut(m,{X:'xs'},{'image_embeddings.2':'image_embeddings_2'})
+    model(m,n,[(f'{q}{i}',s) for q,s in(('x',[1,h//4,64,384]),('a',[1,32,h,256]),('b',[1,64,h//2,128])) for i in range(k)],[('image_embeddings_0',[1,32,256,256]),('image_embeddings_1',[1,64,128,128]),('image_embeddings_2',[1,256,64,64])],work/'end.onnx')
+
 def four_bits():
     """The 4-bit weights of the distance model, untouched."""
     m, found = onnx.load(str(FROM / 'depth.onnx')), {}
@@ -190,6 +231,10 @@ JOBS = {
 def job(name, work):
     source, dims, fix = JOBS[name]
     simplify(source, work / f'{name}.onnx', dims, fix or (lambda m: m))
+    if name == 'encoder':
+        pieces(onnx.shape_inference.infer_shapes(onnx.load(str(work / 'encoder.onnx'))), work)
+        for part in ('start', 'strip', 'end'): convert(str(work / f'{part}.onnx'), work / f'{part}.mlpackage')
+        return name
     convert(str(work / f'{name}.onnx'), work / f'{name}.mlpackage', four_bits() if name == 'depth' else None)
     return name
 
@@ -204,5 +249,5 @@ if __name__ == '__main__':
         d.default_function_name = 'point'
         ct.utils.save_multifunction(d, str(work / 'decoder.mlpackage'))
         TO.mkdir(exist_ok=True)
-        for n in ('encoder', 'decoder', 'depth', 'parts'):
+        for n in ('start', 'strip', 'end', 'decoder', 'depth', 'parts'):
             subprocess.run(['xcrun', 'coremlcompiler', 'compile', str(work / f'{n}.mlpackage'), str(TO)], check=True, stdout=subprocess.DEVNULL)

@@ -1,4 +1,4 @@
-// Runs the three models. The encoder reads a photo once; the decoder answers each hover from what it saw.
+// Runs the masking models. A photo is read once; the decoder answers each hover from what was seen.
 import CoreML
 import PhotoCore
 
@@ -7,26 +7,47 @@ struct Guesses: Sendable { var masks: [[Float]], scores: [Double] }
 /// A square picture with four bytes for each pixel, ready for a model.
 struct Tile: Sendable { var rgba: [UInt8], w: Int, h: Int }
 
+/// Every model on one chip. They open on first use.
+private final class Models: @unchecked Sendable { // only used by one job at a time
+    let chip: Brain.Chip
+    private var open: [String: MLModel] = [:]
+    init(_ chip: Brain.Chip) { self.chip = chip }
+    func get(_ name: String) throws -> MLModel {
+        if let m = open[name] { return m }
+        let decoder = ["point", "both", "box"].contains(name)
+        guard let url = Assets.url(decoder ? "decoder" : name, "mlmodelc") else { throw Trouble("a masking file is missing. Install PhotoMini again") }
+        let c = MLModelConfiguration()
+        c.computeUnits = chip == .cpu ? .cpuOnly : chip == .npu ? .cpuAndNeuralEngine : .cpuAndGPU
+        c.functionName = decoder ? name : nil
+        let m = try MLModel(contentsOf: url, configuration: c)
+        open[name] = m
+        return m
+    }
+}
+
 /// One job at a time, in the order they came in.
 actor Brain {
-    enum Chip: String, CaseIterable, Sendable { case auto, gpu, cpu }
-    private var encoder: MLModel?, decoders: [String: MLModel] = [:], extra: [String: MLModel] = [:], seen: MLFeatureProvider?, chip = Chip.gpu
+    enum Chip: String, CaseIterable, Sendable { case auto, npu, gpu, cpu }
+    static let hasNPU = MLComputeDevice.allComputeDevices.contains { if case .neuralEngine = $0 { true } else { false } }
+    private var models = Models(.gpu), seen: [String: MLMultiArray]?
+    var chip: Chip { models.chip }
     private let mean: [Float] = [0.485, 0.456, 0.406], deviation: [Float] = [0.229, 0.224, 0.225]
 
-    private func open(_ name: String, _ function: String? = nil) throws -> MLModel {
-        guard let url = Assets.url(name, "mlmodelc") else { throw Trouble("a masking file is missing. Install PhotoMini again") }
-        let c = MLModelConfiguration()
-        c.computeUnits = chip == .cpu ? .cpuOnly : .cpuAndGPU
-        c.functionName = function
-        return try MLModel(contentsOf: url, configuration: c)
-    }
     func load(_ chip: Chip) throws {
-        self.chip = chip
-        encoder = nil; decoders = [:]; extra = [:]; seen = nil
-        encoder = try open("encoder")
-        for f in ["point", "both", "box"] { decoders[f] = try open("decoder", f) }
+        models = Models(chip); seen = nil
+        for f in ["point", "both", "box"] { _ = try models.get(f) }
         // A real run proves the chip works and gets everything ready before the first photo.
         _ = try read(Tile(rgba: [UInt8](repeating: 128, count: 1024 * 1024 * 4), w: 1024, h: 1024))
+    }
+    /// The first time, macOS needs a minute or two to prepare the models for the NPU. Masking goes on meanwhile.
+    func moveToNPU(if wanted: @escaping @Sendable @MainActor () -> Bool) async throws {
+        let all = Models(.npu)
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .utility).async {
+                done.resume(with: Swift.Result { for n in ["start", "strip", "end", "point", "both", "box", "depth", "parts"] { _ = try all.get(n) } })
+            }
+        }
+        if await wanted() { models = all }
     }
     private func array(_ shape: [Int], _ fill: (UnsafeMutableBufferPointer<Float>) -> Void) throws -> MLMultiArray {
         let a = try MLMultiArray(shape: shape.map(NSNumber.init), dataType: .float32)
@@ -59,19 +80,27 @@ actor Brain {
             }
         }
     }
-    private func run(_ m: MLModel, _ x: [String: MLMultiArray]) throws -> MLFeatureProvider { try m.prediction(from: MLDictionaryFeatureProvider(dictionary: x)) }
-    private func read(_ t: Tile) throws -> MLFeatureProvider {
-        guard let encoder else { throw Trouble("smart masking is not ready") }
-        return try run(encoder, ["pixel_values": planes(t)])
+    private func run(_ name: String, _ x: [[String: MLMultiArray]]) throws -> [[String: MLMultiArray]] {
+        do {
+            let out = try models.get(name).predictions(fromBatch: MLArrayBatchProvider(array: x.map { try MLDictionaryFeatureProvider(dictionary: $0) }))
+            return (0..<out.count).map { i in let f = out.features(at: i); return Dictionary(uniqueKeysWithValues: f.featureNames.map { ($0, f.featureValue(for: $0)!.multiArrayValue!) }) }
+        } catch where models.chip == .npu {
+            models = Models(.gpu) // the graphics chip takes over when the NPU fails
+            return try run(name, x)
+        }
     }
-    private func decode(_ from: MLFeatureProvider, _ p: Prompt) throws -> Guesses {
-        var x = [String: MLMultiArray]()
-        for (to, name) in [("image_embeddings_0", "image_embeddings_0"), ("image_embeddings_1", "image_embeddings_1"), ("image_embeddings_2", "image_embeddings_2")] { x[to] = from.featureValue(for: name)!.multiArrayValue! }
+    private func run(_ name: String, _ x: [String: MLMultiArray]) throws -> [String: MLMultiArray] { try run(name, [x])[0] }
+    /// The first stages look at small tiles only, so they run strip by strip. The NPU cannot be prepared for the photo as a whole.
+    private func read(_ t: Tile) throws -> [String: MLMultiArray] {
+        let start = try run("start", ["pixel_values": planes(t)]), strips = try run("strip", (0..<start.count).map { ["s": start["s\($0)"]!] })
+        return try run("end", Dictionary(uniqueKeysWithValues: strips.enumerated().flatMap { i, s in s.map { ("\($0.key)\(i)", $0.value) } }))
+    }
+    private func decode(_ from: [String: MLMultiArray], _ p: Prompt) throws -> Guesses {
+        var x = from
         if let q = p.points.first { x["input_points"] = try array([1, 1, 1, 2]) { $0[0] = Float(q.x * 1024); $0[1] = Float(q.y * 1024) } }
         if let b = p.box { x["input_boxes"] = try array([1, 1, 4]) { for i in 0..<4 { $0[i] = Float(b[i] * 1024) } } }
-        guard let decoder = decoders[p.box == nil ? "point" : p.points.isEmpty ? "box" : "both"] else { throw Trouble("smart masking is not ready") }
-        let out = try run(decoder, x), masks = numbers(out.featureValue(for: "pred_masks")!.multiArrayValue!), n = LOGITS * LOGITS
-        return Guesses(masks: (0..<3).map { Array(masks[$0 * n..<($0 + 1) * n]) }, scores: numbers(out.featureValue(for: "iou_scores")!.multiArrayValue!).map(Double.init))
+        let out = try run(p.box == nil ? "point" : p.points.isEmpty ? "box" : "both", x), masks = numbers(out["pred_masks"]!), n = LOGITS * LOGITS
+        return Guesses(masks: (0..<3).map { Array(masks[$0 * n..<($0 + 1) * n]) }, scores: numbers(out["iou_scores"]!).map(Double.init))
     }
     func look(_ t: Tile) throws { seen = nil; seen = try read(t) }
     func predict(_ p: Prompt) throws -> Guesses { guard let seen else { throw Trouble("smart masking is still reading the photo") }; return try decode(seen, p) }
@@ -87,19 +116,17 @@ actor Brain {
         return snapToEdges(toAlpha(resample(best, size, w, h)), grey(detail.rgba), w, h, max(2, round(half: Double(max(w, h)) / Double(size))))
     }
 
-    /// The depth and person models start on first use, so opening a photo costs nothing extra.
-    private func model(_ name: String) throws -> MLModel { if let m = extra[name] { return m }; let m = try open(name); extra[name] = m; return m }
     /// How near each part of the photo is, from 0 (far) to 1 (near).
     static let depthSize = 518
     func depth(_ t: Tile) throws -> [Float] {
-        let v = numbers(try run(model("depth"), ["pixel_values": planes(t)]).featureValue(for: "predicted_depth")!.multiArrayValue!), low = v.min()!, high = v.max()!, k = high > low ? high - low : 1
+        let v = numbers(try run("depth", ["pixel_values": planes(t)])["predicted_depth"]!), low = v.min()!, high = v.max()!, k = high > low ? high - low : 1
         return v.map { ($0 - low) / k }
     }
     /// Background, hair, body skin, face skin, clothes and accessories, as six maps of 0 to 1.
     static let partsSize = 256
     func parts(_ t: Tile) throws -> [[Float]] {
         let n = t.w * t.h, x = try array([1, t.h, t.w, 3]) { p in for i in 0..<n { for c in 0..<3 { p[i * 3 + c] = Float(t.rgba[i * 4 + c]) / 255 } } }
-        let l = numbers(try run(model("parts"), ["input_29": x]).featureValue(for: "Identity")!.multiArrayValue!)
+        let l = numbers(try run("parts", ["input_29": x])["Identity"]!)
         var maps = [[Float]](repeating: [Float](repeating: 0, count: n), count: 6)
         for i in 0..<n {
             var sum: Float = 0

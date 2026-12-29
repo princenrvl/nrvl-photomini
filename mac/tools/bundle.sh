@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 kind="${1:-test}"
 version="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' ../package.json)"
 if [ "$kind" = public ]; then name="PhotoMini"; id="com.nrvllabs.photomini"; rank=Owner; else name="PhotoMini Native"; id="com.nrvllabs.photomini.native"; rank=Alternate; fi
-[ -d Models/encoder.mlmodelc ] || { echo "Models are missing. Run tools/models.sh first."; exit 1; }
+[ -d Models/strip.mlmodelc ] || { echo "Models are missing. Run tools/models.sh first."; exit 1; }
 
 archs=""; [ "$kind" = public ] && archs="--arch arm64 --arch x86_64"
 swift build -c release $archs --product PhotoMini

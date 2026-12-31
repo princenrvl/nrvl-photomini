@@ -78,13 +78,13 @@ struct Uniforms {
     }
     fileprivate func recycle(_ t: MTLTexture) {
         pool.append(t)
-        while pool.count > 24 || pool.reduce(0, { $0 + $1.width * $1.height }) > 160_000_000 { pool.removeFirst() }
+        while pool.count > 24 || pool.reduce(0, { $0 + $1.width * $1.height }) > 60_000_000 { pool.removeFirst() }
     }
     /// Full-size layers of an export are too big to keep around.
     func forget() { flush(); pool = [] }
 
     /// Four bytes for each pixel, colours premultiplied by how solid they are.
-    func picture(_ rgba: [UInt8], _ w: Int, _ h: Int) -> Picture { rgba.withUnsafeBytes { upload($0.baseAddress!, w, h, stride: w * 4, isMask: false) } }
+    func picture(_ rgba: some ContiguousBytes, _ w: Int, _ h: Int) -> Picture { rgba.withUnsafeBytes { upload($0.baseAddress!, w, h, stride: w * 4, isMask: false) } }
     func mask(_ alpha: [Float], _ w: Int, _ h: Int) -> Picture { mask(alpha.map { UInt8(clamp($0) * 255) }, w, h) }
     func mask(_ bytes: [UInt8], _ w: Int, _ h: Int) -> Picture { bytes.withUnsafeBytes { upload($0.baseAddress!, w, h, stride: w, isMask: true) } }
     func upload(_ bytes: UnsafeRawPointer, _ w: Int, _ h: Int, stride: Int, isMask: Bool, small: Bool = true) -> Picture {

@@ -60,7 +60,7 @@ let CHIP = Brain.Chip(rawValue: ProcessInfo.processInfo.environment["PHOTOMINI_C
         if s.ai == .loading { s.chip = CHIP; await s.startAI() }
         for _ in 0..<4800 where s.ai != .ready || s.preparing { try await Task.sleep(for: .milliseconds(50)) }
         #expect(s.ai == .ready)
-        if CHIP == .npu { let now = await s.brain.chip; #expect(now == .npu, "the NPU gave up") }
+        if s.chip == .npu { let now = await s.brain.chip; #expect(now == .npu, "the NPU gave up") }
     }
     /// Opens a photo with every choice back at its start.
     func open(_ data: Data, _ name: String = "test.png") async throws {
@@ -82,11 +82,11 @@ let CHIP = Brain.Chip(rawValue: ProcessInfo.processInfo.environment["PHOTOMINI_C
     }
     func set(_ key: WritableKeyPath<Tone, Double>, _ v: Double) { s.slide { $0.tone[keyPath: key] = v }; s.commit() }
     func file(_ result: Result? = nil) async throws -> Shot { if let result { s.result = result }; return Shot(px: try decode(try await s.makeFile(nil, nil, .png), "x.png")) }
-    func seen() -> Shot { let l = s.render(); return Shot(px: Pixels(rgba: s.gpu.read(l), w: l.w, h: l.h, from: (l.w, l.h))) }
+    func seen() -> Shot { let l = s.render(); return Shot(px: Pixels(rgba: Data(s.gpu.read(l)), w: l.w, h: l.h, from: (l.w, l.h))) }
     func undoAll() { while !s.past.isEmpty { s.undo() } }
     func saved(_ name: String) throws -> Data { try Data(contentsOf: out.appending(path: name)) }
     /// Keeps a picture for a person to look at when PHOTOMINI_SHOTS names a folder.
-    func keep(_ name: String, _ a: Shot) { if let f = ProcessInfo.processInfo.environment["PHOTOMINI_SHOTS"] { try? encode(pixels: a.px.rgba, w: a.px.w, h: a.px.h, type: "public.png", quality: 1).write(to: URL(filePath: f).appending(path: "\(name).png")) } }
+    func keep(_ name: String, _ a: Shot) { if let f = ProcessInfo.processInfo.environment["PHOTOMINI_SHOTS"] { try? encode(pixels: [UInt8](a.px.rgba), w: a.px.w, h: a.px.h, type: "public.png", quality: 1).write(to: URL(filePath: f).appending(path: "\(name).png")) } }
 }
 
 @MainActor @Suite(.serialized) struct StudioTests {
@@ -266,7 +266,7 @@ let CHIP = Brain.Chip(rawValue: ProcessInfo.processInfo.environment["PHOTOMINI_C
     @Test func savesAMovingPhoto() async throws {
         try await r.draw(901, 601, name: "move.png", balls(w: 901, h: 601, [(450, 330, 130)])); try await r.ready(); await s.openMoving(); #expect(s.panel == .moving && s.scene != nil, "\(s.toast?.text ?? "")"); s.moveSeconds = 4
         await s.saveMoving(); let file = r.out.appending(path: "move-moving.mp4"), video = AVURLAsset(url: file); #expect(abs(try await video.load(.duration).seconds - 4) < 0.1); let size = try await video.loadTracks(withMediaType: .video)[0].load(.naturalSize); #expect(Int(size.width) % 2 == 0 && size.width > 600)
-        let g = AVAssetImageGenerator(asset: video); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero; func frame(_ t: Double) async throws -> [UInt8] { let i = try await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image; return try decode(NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])!, "f.png").rgba }
+        let g = AVAssetImageGenerator(asset: video); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero; func frame(_ t: Double) async throws -> [UInt8] { let i = try await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image; return [UInt8](try decode(NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])!, "f.png").rgba) }
         let a = try await frame(0.9), b = try await frame(2.9); #expect(zip(a, b).filter { abs(Int($0) - Int($1)) > 12 }.count > a.count / 200, "the picture moves"); s.closeMoving()
     }
     @Test func teachesAndEditsMany() async throws {

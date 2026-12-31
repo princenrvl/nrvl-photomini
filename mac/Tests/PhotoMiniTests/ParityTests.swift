@@ -15,7 +15,7 @@ private let folder = ProcessInfo.processInfo.environment["PHOTOMINI_PARITY"].map
             let name = f.deletingPathExtension().lastPathComponent
             await r.s.open(f)
             let mine = try await r.file(), old = Shot(px: try decode(Data(contentsOf: folder!.appending(path: "\(name).old.png")), "o.png"))
-            try encode(pixels: mine.px.rgba, w: mine.px.w, h: mine.px.h, type: "public.png", quality: 1).write(to: folder!.appending(path: "\(name).new.png"))
+            try encode(pixels: [UInt8](mine.px.rgba), w: mine.px.w, h: mine.px.h, type: "public.png", quality: 1).write(to: folder!.appending(path: "\(name).new.png"))
             guard mine.px.w == old.px.w, mine.px.h == old.px.h else { Issue.record("\(name): \(mine.px.w) x \(mine.px.h), not \(old.px.w) x \(old.px.h)"); continue }
             let d = zip(mine.px.rgba, old.px.rgba).map { abs(Int($0) - Int($1)) }, mean = Double(d.reduce(0, +)) / Double(d.count), far = Double(d.count { $0 > 8 }) / Double(d.count)
             print(String(format: "PAR %-12@ mean %.3f  over 8: %.3f%%  most %d", name as NSString, mean, far * 100, d.max()!))
@@ -41,7 +41,7 @@ private let folder = ProcessInfo.processInfo.environment["PHOTOMINI_PARITY"].map
             let clock = ContinuousClock(), t = clock.now
             _ = await r.s.addFound("subject"); await r.s.settled()
             let mine = try await r.file(.mask), old = Shot(px: try decode(Data(contentsOf: dir.appending(path: "\(f.lastPathComponent).old.png")), "o.png"))
-            try encode(pixels: mine.px.rgba, w: mine.px.w, h: mine.px.h, type: "public.png", quality: 1).write(to: dir.appending(path: "\(f.lastPathComponent).new.png"))
+            try encode(pixels: [UInt8](mine.px.rgba), w: mine.px.w, h: mine.px.h, type: "public.png", quality: 1).write(to: dir.appending(path: "\(f.lastPathComponent).new.png"))
             var both = 0.0, any = 0.0
             for i in stride(from: 0, to: min(mine.px.rgba.count, old.px.rgba.count), by: 4) { let a = mine.px.rgba[i], b = old.px.rgba[i]; both += Double(min(a, b)); any += Double(max(a, b)) }
             print(String(format: "SUB %.4f", any > 0 ? both / any : 1), f.lastPathComponent, clock.now - t); #expect(any == 0 || both / any > (f.lastPathComponent == "flower.jpg" ? 0.88 : 0.95), "\(f.lastPathComponent)")

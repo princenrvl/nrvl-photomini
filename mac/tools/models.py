@@ -54,8 +54,8 @@ def bake(m):
     g=m.graph; g.initializer.append(nh.from_array(np.ones((1,1,1),np.int64),'input_labels'))
     for v in [v for v in g.input if v.name=='input_labels']: g.input.remove(v)
     return m
-# Weights stored in 8 bits, one scale for each channel. Masks stay 99.5% the same. The two small models lose more and save little.
-EIGHT={'end','point','both','box'}
+# Weights stored in 8 bits, one scale for each channel. Only here: the decoder found worse masks that way, and the small models save little.
+EIGHT={'end'}
 CONSTFOLD={'Add':np.add,'Mul':np.multiply,'Sub':np.subtract,'Div':np.divide}
 def rebuilt(a):
     """The table of positions is a small picture made bigger and a small tile repeated, so three small matrices hold all of it."""

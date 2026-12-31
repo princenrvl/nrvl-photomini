@@ -10,7 +10,7 @@ Each section becomes the release notes that the app shows before it updates.
 - Pick white: click something grey or white to take a colour cast away.
 - Copy look and Paste look: use the light, colours and filter of one mask on another.
 - A small graph shows dark, middle and bright, and warns when bright or dark areas have lost their detail.
-- Mac: the app takes 65 MB instead of 106 MB, and opening a big photo needs less memory.
+- Mac: the app is about 35 MB smaller, and opening a big photo needs less memory.
 - Mac: the first start after this update prepares the Neural Engine again, which takes a minute or two.
 
 ## 0.1.7

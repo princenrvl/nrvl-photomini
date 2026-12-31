@@ -41,6 +41,7 @@ import SwiftUI
         studio.result = .cutout
         guard let file = try? await studio.makeFile(nil, nil, .png), let px = try? decode(file, "check.png"), (try? file.write(to: URL(filePath: out))) != nil else { print("check: could not save"); exit(1) }
         let share = stride(from: 3, to: px.rgba.count, by: 4).reduce(0) { $0 + (px.rgba[$1] > 127 ? 1 : 0) } * 100 / (px.w * px.h)
+        guard (try? await studio.depthOf(photo)) != nil else { print("check: could not measure distance"); exit(1) }
         print("check: masked \(share)% on \(studio.running.rawValue)")
         exit((5...80).contains(share) ? 0 : 1)
     }

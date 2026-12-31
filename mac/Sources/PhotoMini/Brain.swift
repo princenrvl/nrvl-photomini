@@ -18,6 +18,10 @@ private final class Models: @unchecked Sendable { // only used by one job at a t
         guard let url = Assets.url(decoder ? "decoder" : name, "mlmodelc") else { throw Trouble("a masking file is missing. Install PhotoMini again") }
         let c = MLModelConfiguration()
         c.computeUnits = chip == .cpu ? .cpuOnly : chip == .npu ? .cpuAndNeuralEngine : .cpuAndGPU
+        #if arch(x86_64)
+        // These two have weights in 4 or 8 bits. On an Intel Mac the graphics driver can stop the whole app over them.
+        if ["end", "depth"].contains(name) { c.computeUnits = .cpuOnly }
+        #endif
         c.functionName = decoder ? name : nil
         let m = try MLModel(contentsOf: url, configuration: c)
         open[name] = m

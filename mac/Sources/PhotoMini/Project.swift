@@ -192,7 +192,9 @@ func describe(_ from: Doc, _ to: Doc) -> String {
     if changed.count > 1 { return "Style" }
     let m = to.masks[i], was = i < from.masks.count ? from.masks[i] : Mask(), spot = i > 0 ? " on mask \(i)" : "", t = m.tone, o = was.tone
     var words: String?
-    if let s = SLIDERS.first(where: { t[keyPath: $0.key] != o[keyPath: $0.key] }) { words = "\(s.name) \(Int(t[keyPath: s.key].rounded()))" }
+    let moved = SLIDERS.filter { t[keyPath: $0.key] != o[keyPath: $0.key] }.count + [t.wash != o.wash, t.washColour != o.washColour, t.solid != o.solid, t.solidColour != o.solidColour].count { $0 }
+    if moved > 1 { words = t.isPlainLight ? "Reset light and colour" : "Light and colour" } // from Auto, Reset or a pasted look
+    else if let s = SLIDERS.first(where: { t[keyPath: $0.key] != o[keyPath: $0.key] }) { words = "\(s.name) \(Int(t[keyPath: s.key].rounded()))" }
     else if t.curves != o.curves { words = "Curves" } else if t.mixer != o.mixer { words = "Colour mixer" } else if t.wash != o.wash { words = "Colour film \(Int(t.wash))" } else if t.washColour != o.washColour { words = "Film colour" }
     else if t.look !== o.look { words = t.look.map { "Filter \($0.name)" } ?? "No filter" } else if t.lookAmount != o.lookAmount { words = "Filter strength \(Int(t.lookAmount))" }
     else if m.picture !== was.picture { words = m.picture != nil ? "Second photo" : "Removed second photo" } else if m.pictureAmount != was.pictureAmount { words = "Second photo strength \(Int(m.pictureAmount))" } else if m.blend != was.blend { words = "Blend" }

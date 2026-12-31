@@ -1,9 +1,9 @@
 import { grade, lensBlur } from './grade.mjs';
-import { GROUPS, HUES, LOOKS, NEUTRAL, changesColour, curveTable, hasLook, narrow, parseCube, sample as readTable, unpackLooks, widen } from './looks.mjs';
+import { GROUPS, HUES, LIGHT, LOOKS, NEUTRAL, adjust, autoTone, changesColour, changesDetail, curveTable, hasLook, narrow, neutralise, parseCube, sample as readTable, unpackLooks, widen } from './looks.mjs';
 import { bounds, centredCrop, cleanLogits, dragCrop, isBackdrop, isGround, outputSize, pickColour, resample, standouts, toAlpha } from './mask.mjs';
 import { matchTable } from './match.mjs';
 import { motion, record } from './motion.mjs';
-import { lampLight } from './pixels.mjs';
+import { countLevels, hazeOf, lampLight } from './pixels.mjs';
 import { EMPTY, FRESH, describe, flatten, fromStyle, pack, readDoc, readStyle, readView, toStyle, unpack } from './project.mjs';
 import { PAPERS, SIZES, cropAround, frameHead, sheetLayout, sizeById } from './sizes.mjs';
 import { LEVEL, apply, frameSize, invert as inverse, isLevel, matrixOf, times, warp } from './warp.mjs';
@@ -69,7 +69,7 @@ function addOps(...ops) {
   if (i === doc.masks.length) return commit({ masks: [...doc.masks, { ...EMPTY, ops }], active: i });
   commit({ ...edit({ ops: [...doc.masks[i].ops, ...ops] }, i), active: i });
 }
-function preview(patch) { before ??= doc; doc = { ...doc, ...patch }; draw(); }
+function preview(patch) { before ??= doc; doc = { ...doc, ...patch }; draw(); levelsSoon(); }
 function commit(patch) {
   past.push(before ?? doc);
   before = null;
@@ -239,7 +239,9 @@ function measure() {
 }
 
 const layers = {}, keys = {};
+let shelf = ''; // small side pictures use layers of their own, so the ones on screen stay
 function layer(name, w, h, options) {
+  name = shelf + name;
   const c = (layers[name] ??= canvas(w, h));
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const x = c.getContext('2d', options);
@@ -254,8 +256,10 @@ function layer(name, w, h, options) {
 // A layer that is only painted again when something in `key` changed.
 function cached(name, w, h, key, paintIt) {
   key = [w, h, ...key];
+  const short = name;
+  name = shelf + name;
   if (layers[name] && keys[name]?.length === key.length && key.every((v, i) => v === keys[name][i])) return layers[name];
-  const c = layer(name, w, h);
+  const c = layer(short, w, h);
   paintIt(c);
   keys[name] = key;
   return c.canvas;
@@ -299,6 +303,12 @@ function drawPhoto(c, at) {
   c.setTransform(1, 0, 0, 1, 0, 0);
 }
 
+// Worked out from the original photo once, so haze looks the same at every zoom and in the exported file.
+const hazes = new WeakMap();
+function hazeOfPhoto() {
+  if (!hazes.has(photo.img)) { const x = scaled(photo.small?.canvas ?? photo.img, 512), { width: w, height: h } = x.canvas; hazes.set(photo.img, hazeOf(x.getImageData(0, 0, w, h).data, w, h)); }
+  return hazes.get(photo.img);
+}
 // The photo with the light, colour and pictures of every mask, in order.
 function graded(w, h, at, extra) {
   const key = [photo, at.s, at.x, at.y, comparing, ...doc.masks.flatMap(m => [m, ...m.ops.flatMap(identity)]), ...doc.heals];
@@ -310,10 +320,10 @@ function graded(w, h, at, extra) {
       const mine = extra && i === target() ? extra : null;
       if (!hasLook(m) || (i && !m.ops.length && !mine)) return;
       const mask = i ? maskLayer(w, h, at, m, mine) : null;
-      if (changesColour(m) || m.sharpness) {
+      if (changesColour(m) || changesDetail(m)) {
         const from = layer('from', w, h);
         from.drawImage(c.canvas, 0, 0);
-        grade(c, from.canvas, mask, m, unitAt(at));
+        grade(c, from.canvas, mask, m, unitAt(at), { x: at.x, y: at.y, s: at.s, w: photo.w, h: photo.h, haze: m.dehaze ? hazeOfPhoto() : null });
       }
       const lay = from => { if (mask) { from.globalCompositeOperation = 'destination-in'; from.drawImage(mask, 0, 0); } c.drawImage(from.canvas, 0, 0); c.globalAlpha = 1; };
       if (m.blur) {
@@ -1056,7 +1066,7 @@ const ratioValue = () => (doc.size ? doc.size.w / doc.size.h : shapeOf(opt.ratio
 const removing = e => e.altKey || (opt.action === 'sub' && opt.tool !== 'smart');
 let spaceDown = false;
 // Dragging moves the photo with the Move tool, and wherever there is nothing else to drag.
-const pans = () => spaceDown || (opt.mode === 'mask' ? opt.tool === 'move' : opt.mode !== 'crop');
+const pans = () => spaceDown || !picking && (opt.mode === 'mask' ? opt.tool === 'move' : opt.mode !== 'crop');
 const cursor = () => { view.style.cursor = drag?.pan ? 'grabbing' : pans() ? 'grab' : opt.mode === 'mask' ? 'crosshair' : 'default'; };
 const wipeAt = () => { const r = cropRect(); return cam.x + (r.x + r.w * wipe) * cam.s; };
 const onWipe = s => wipe !== null && opt.mode !== 'crop' && Math.abs(s.x - wipeAt()) < 16 * devicePixelRatio;
@@ -1069,6 +1079,7 @@ view.onpointerdown = e => {
   if (e.button === 1 || pans()) { drag = { pan: screenPoint(e), cam }; return cursor(); }
   if (opt.mode === 'crop') { const grip = gripAt(p); if (grip) drag = { grip, from: p }; return; }
   if (opt.mode !== 'mask') return;
+  if (picking) return takeWhite(p);
   const ops = {
     brush: { kind: 'stroke', pts: [p], r: brushRadius(), soft: $('#softness').value / 100, strength: $('#strength').value / 100, mode },
     edges: { kind: 'stroke', pts: [p], r: brushRadius(), soft: 0.4 },
@@ -1098,7 +1109,7 @@ view.onpointermove = e => {
     view.style.cursor = g ? (g === 'move' ? 'move' : `${g}-resize`) : 'default';
     return;
   }
-  if (pans()) return cursor();
+  if (pans() || picking) return cursor();
   if (drag?.grab) return moveHandle(drag.grab, p.x - drag.from.x, p.y - drag.from.y);
   if (drag) {
     if (!drag.moved && Math.hypot(s.x - drag.at.x, s.y - drag.at.y) < 5 * devicePixelRatio && !BRUSHES.includes(opt.tool)) return;
@@ -1307,8 +1318,49 @@ function showMasks() {
   const band = m.ops.findLast(op => op.range?.of === opt.range)?.range;
   if (band) { $('#from').value = band.from * 100; $('#to').value = band.to * 100; }
   $('#look-amount').hidden = !m.look;
+  $('#reset-light').disabled = LIGHT.every(k => m[k] === EMPTY[k]);
+  $('#copy-look').disabled = !hasLook(m);
+  $('#paste-look').disabled = !copied;
   $('#picture-options').hidden = !m.picture;
   for (const b of $('#looks').children) b.setAttribute('aria-pressed', b.look === m.look);
+}
+// ---------- Light helpers ----------
+let copied = null, picking = false, levelsTimer;
+const showLight = patch => { if (opt.result === 'overlay') opt.result = 'photo'; commit(edit(patch)); };
+const LOOK_KEYS = [...LIGHT, 'curves', 'mixer', 'look', 'lookAmount'];
+function pickWhite(yes) { if (picking && !yes) $('#toast').hidden = true; picking = yes; $('#pick-white').setAttribute('aria-pressed', yes); hover = null; showChip(); cursor(); draw(); }
+function takeWhite(p) {
+  pickWhite(false);
+  if (p.x < 0 || p.y < 0 || p.x >= photo.w || p.y >= photo.h) return;
+  // An average of a few pixels, because one alone can be noise.
+  const small = photo.small, { width: w, height: h } = small.canvas, x = Math.min(w - 1, Math.floor(p.x / photo.w * w)), y = Math.min(h - 1, Math.floor(p.y / photo.h * h)), left = Math.max(0, x - 2), top = Math.max(0, y - 2);
+  const d = small.getImageData(left, top, Math.min(5, w - left), Math.min(5, h - top)).data, rgb = [0, 0, 0];
+  for (let i = 0; i < d.length; i++) if (i % 4 < 3) rgb[i % 4] += d[i] / 255 / (d.length / 4);
+  if (Math.max(...rgb) < 0.06) return toast('That spot is too dark to tell. Pick a lighter grey or white.');
+  if (Math.min(...rgb) > 0.985) return toast('That spot is pure white already. Pick something a little darker.');
+  showLight(neutralise(doc.active ? adjust(rgb, doc.masks[0]) : rgb)); // a mask starts from what the whole photo looks like
+}
+// The small graph above the sliders. It waits for a pause, so dragging stays smooth.
+function levelsSoon() { clearTimeout(levelsTimer); levelsTimer = setTimeout(showLevels, 150); }
+function showLevels() {
+  if (!photo || !$('#light').open) return;
+  const o = outSize(), k = Math.min(1, 320 / Math.max(o.w, o.h)), size = { w: Math.max(1, Math.round(o.w * k)), h: Math.max(1, Math.round(o.h * k)) };
+  let c;
+  shelf = 'small ';
+  try { c = still(size, 'photo'); } finally { shelf = ''; }
+  const { bins, dark, bright } = countLevels(c.getContext('2d').getImageData(0, 0, size.w, size.h).data), g = $('#levels').getContext('2d'), { width: w, height: h } = g.canvas;
+  const top = Math.max(1, ...bins.flatMap(b => b.slice(1, -1))); // the outer steps may tower over the rest
+  g.clearRect(0, 0, w, h);
+  [['#e5484d', 0.55], ['#30a46c', 0.55], ['#3e7bfa', 0.55], [getComputedStyle(document.documentElement).getPropertyValue('--text'), 0.45]].forEach(([colour, alpha], n) => {
+    g.globalAlpha = alpha; g.fillStyle = colour;
+    g.beginPath(); g.moveTo(0, h);
+    bins[n].forEach((v, i) => g.lineTo(i / 63 * w, h - Math.min(1, v / top) * (h - 6)));
+    g.lineTo(w, h); g.fill();
+  });
+  g.globalAlpha = 1;
+  const lost = [bright > 0.01 && 'bright', dark > 0.01 && 'dark'].filter(Boolean);
+  $('#lost').hidden = !lost.length;
+  $('#lost').textContent = lost.length ? `Some ${lost.join(' and ')} areas have lost their detail.` : '';
 }
 const swatchSettings = new Map(); // kept, so each filter's table is worked out only once
 const swatchOf = look => {
@@ -1693,7 +1745,9 @@ function refresh() {
   encoded?.bitmap.close();
   encoded = null;
   if (opt.mode === 'compress') weighSoon();
+  if (picking && opt.mode !== 'mask') pickWhite(false);
   showNumbers();
+  levelsSoon();
   if (cam.fitted !== false) fit(); else draw();
 }
 
@@ -2142,6 +2196,7 @@ function choice(name, value) {
 function setMode(mode) { opt.mode = mode; hover = null; cam = { ...cam, fitted: true }; cursor(); refresh(); }
 function setTool(tool) {
   if (opt.mode !== 'mask') return;
+  if (picking) pickWhite(false);
   opt.tool = tool;
   hover = null;
   cursor();
@@ -2272,6 +2327,19 @@ on('#ready', 'change', e => pickSize(e.target.value));
 on('#limit', 'change', e => { const v = Math.round(+e.target.value); opt.limit = v >= 5 ? Math.min(100_000, v) : null; e.target.blur(); if (opt.limit && format() === 'png') opt.format = 'jpeg'; refresh(); });
 on('#compare', 'pointerdown', () => compare(true));
 for (const type of ['pointerup', 'pointerleave', 'pointercancel']) on('#compare', type, () => compare(false));
+on('#copy-look', 'click', () => { copied = Object.fromEntries(LOOK_KEYS.map(k => [k, active()[k]])); $('#paste-look').disabled = false; toast('Copied this look. Select another mask, then paste it.'); });
+on('#paste-look', 'click', () => { if (photo && copied) { showLight(copied); showLooks(); } });
+on('#reset-light', 'click', () => { if (photo) showLight(Object.fromEntries(LIGHT.map(k => [k, EMPTY[k]]))); });
+on('#auto-light', 'click', () => {
+  if (!photo) return;
+  const c = canvas(LOGITS, LOGITS).getContext('2d', { willReadFrequently: true });
+  c.drawImage(photo.small.canvas, 0, 0, LOGITS, LOGITS);
+  const auto = autoTone(c.getImageData(0, 0, LOGITS, LOGITS).data, doc.active ? i => coverage[i * 4 + 3] / 255 : null);
+  if (!auto) return toast('This mask is empty. Mark an area first.');
+  showLight({ ...auto, exposure: 0 });
+});
+on('#pick-white', 'click', () => { if (!photo || opt.mode !== 'mask') return; pickWhite(!picking); if (picking) toast('Click something in the photo that should be grey or white.'); });
+on('#light', 'toggle', levelsSoon);
 on('#wipe', 'click', () => { wipe = wipe === null ? 0.5 : null; hover = null; $('#wipe').setAttribute('aria-pressed', wipe !== null); draw(); });
 on('#zoom-in', 'click', () => zoomBy(1.25));
 on('#zoom-out', 'click', () => zoomBy(0.8));
@@ -2326,6 +2394,7 @@ addEventListener('keydown', e => {
   }
   if (!photo || e.target.matches('select')) return;
   if (KEYS[k]) setTool(KEYS[k]);
+  if (k === 'escape' && picking) pickWhite(false);
   if (k === '\\') compare(true);
   if (k === '[' || k === ']') { $('#size').value = +$('#size').value + (k === ']' ? 4 : -4); draw(); }
   if (k === ' ' && !e.target.closest('button, input')) { e.preventDefault(); spaceDown = true; cursor(); }

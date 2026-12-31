@@ -71,6 +71,10 @@ struct Press { var shift = false, option = false, middle = false }
     var wipe: Double? // `wipe` is where the before and after line stands, from 0 to 1
     @ObservationIgnored var encoded: Picture?
     @ObservationIgnored var spaceDown = false
+    var picking = false // the next click tells what should be grey
+    var copied: Tone?
+    var levels: LevelCount?
+    @ObservationIgnored var levelsTimer: Task<Void, Never>?
 
     // ---------- What the window shows ----------
     var ai = AI.loading
@@ -142,7 +146,7 @@ struct Press { var shift = false, option = false, middle = false }
     func maskName(_ i: Int) -> String { i == 0 ? "Whole photo" : "Mask \(i)" + (doc.masks[i].ops.lazy.compactMap(\.named).first.map { ", \($0)" } ?? "") }
 
     // ---------- Changing the document ----------
-    func preview(_ set: (Doc) -> Void) { if before == nil { before = doc }; doc = doc.with(set); draw() }
+    func preview(_ set: (Doc) -> Void) { if before == nil { before = doc }; doc = doc.with(set); draw(); countSoon() }
     func commit(_ set: (Doc) -> Void = { _ in }) {
         let was = before ?? doc
         past.append(was)
@@ -230,14 +234,15 @@ struct Press { var shift = false, option = false, middle = false }
         showChip()
         encoded = nil
         if mode == .compress { weighSoon() }
+        countSoon()
         if fitted { fit() } else { draw() }
     }
 
     // ---------- Modes and tools ----------
-    func setMode(_ m: Mode) { guard photo != nil else { return }; mode = m; hover = nil; fitted = true; showCursor(); refresh() }
+    func setMode(_ m: Mode) { guard photo != nil else { return }; mode = m; picking = false; hover = nil; fitted = true; showCursor(); refresh() }
     func setTool(_ t: Tool) {
         guard mode == .mask, let photo else { return }
-        tool = t; hover = nil
+        tool = t; hover = nil; picking = false
         showCursor(); refresh()
         if t == .lamp && photo.depth == nil { Task { do { _ = try await busy("Measuring distance…") { try await self.depthOf(photo) } } catch { say(error.localizedDescription) } } } // ready before the first press
     }
@@ -516,7 +521,7 @@ struct Press { var shift = false, option = false, middle = false }
     func shapeOf(_ ratio: String) -> Double? { if ratio == "free" { return nil }; if ratio == "original" { return frame.w / frame.h }; let p = ratio.split(separator: ":").compactMap { Double($0) }; return p[0] / p[1] }
     var ratioValue: Double? { doc.size.map { Double($0.w) / Double($0.h) } ?? shapeOf(ratio) }
     /// Dragging moves the photo with the Move tool, and wherever there is nothing else to drag.
-    var pans: Bool { spaceDown || (mode == .mask ? tool == .move : mode != .crop) }
+    var pans: Bool { spaceDown || !picking && (mode == .mask ? tool == .move : mode != .crop) }
     func showCursor() { moveCursor(drag?.pan != nil ? .closedHand : photo == nil ? .arrow : pans ? .openHand : mode == .mask ? .crosshair : .arrow) }
     private func onWipe(_ s: Point) -> Bool { guard let wipe, mode != .crop else { return false }; let r = cropRect; return abs(s.x - cam.x - (r.x + r.w * wipe) * cam.s) < 16 * density }
 
@@ -528,6 +533,7 @@ struct Press { var shift = false, option = false, middle = false }
         if press.middle || pans { drag = Drag(at: s, pan: cam); return showCursor() }
         if self.mode == .crop { let g = gripAt(p); if !g.isEmpty { drag = Drag(from: p, grip: g) }; return }
         guard self.mode == .mask else { return }
+        if picking { return takeWhite(p) }
         if let grab = handleAt(s) { drag = Drag(from: p, grab: grab); return }
         if tool == .lamp { held = true; clicking = Task { await placeLamp(p) }; return }
         var d = Drag(from: p, at: s, mode: mode)
@@ -554,7 +560,7 @@ struct Press { var shift = false, option = false, middle = false }
             let places: [String: NSCursor.FrameResizePosition] = ["n": .top, "s": .bottom, "w": .left, "e": .right, "nw": .topLeft, "ne": .topRight, "sw": .bottomLeft, "se": .bottomRight], g = gripAt(p)
             return moveCursor(places[g].map { .frameResize(position: $0, directions: .all) } ?? (g == "move" ? .openHand : .arrow))
         }
-        if pans { return showCursor() }
+        if pans || picking { return showCursor() }
         if let d = drag, let g = d.grab { return moveHandle(g, p.x - d.from.x, p.y - d.from.y) }
         if var d = drag {
             if !d.moved && hypot(s.x - d.at.x, s.y - d.at.y) < 5 * density && !tool.isBrush { return }
@@ -647,6 +653,6 @@ private func faded(_ px: [UInt8], _ soft: [Float]) -> [UInt8] {
 }
 
 let SLIDERS: [(name: String, key: WritableKeyPath<Tone, Double>, low: Double, high: Double)] = [
-    ("Brightness", \.brightness, -100, 100), ("Contrast", \.contrast, -100, 100), ("Highlights", \.highlights, -100, 100), ("Shadows", \.shadows, -100, 100), ("Saturation", \.saturation, -100, 100), ("Vibrance", \.vibrance, -100, 100),
-    ("Hue", \.hue, -180, 180), ("Warmth", \.warmth, -100, 100), ("Tint", \.tint, -100, 100), ("Sharpness", \.sharpness, -100, 100), ("Blur", \.blur, 0, 100), ("Bokeh", \.bokeh, 0, 100),
+    ("Exposure", \.exposure, -100, 100), ("Brightness", \.brightness, -100, 100), ("Contrast", \.contrast, -100, 100), ("Highlights", \.highlights, -100, 100), ("Shadows", \.shadows, -100, 100), ("Dehaze", \.dehaze, -100, 100), ("Saturation", \.saturation, -100, 100), ("Vibrance", \.vibrance, -100, 100),
+    ("Hue", \.hue, -180, 180), ("Warmth", \.warmth, -100, 100), ("Tint", \.tint, -100, 100), ("Texture", \.texture, -100, 100), ("Sharpness", \.sharpness, -100, 100), ("Grain", \.grain, 0, 100), ("Blur", \.blur, 0, 100), ("Bokeh", \.bokeh, 0, 100),
 ]

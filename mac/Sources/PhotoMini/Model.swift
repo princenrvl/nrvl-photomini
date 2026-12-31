@@ -40,7 +40,7 @@ final class Mask {
         set(m)
         return m
     }
-    var hasLook: Bool { tone.changesColour || tone.sharpness != 0 || tone.blur != 0 || tone.bokeh != 0 || tone.solid != 0 || (picture != nil && pictureAmount != 0) }
+    var hasLook: Bool { tone.changesColour || tone.changesDetail || tone.blur != 0 || tone.bokeh != 0 || tone.solid != 0 || (picture != nil && pictureAmount != 0) }
 }
 final class Heal { let image: Picture, box: Area, object: Bool; init(_ image: Picture, _ box: Area, object: Bool = false) { self.image = image; self.box = box; self.object = object } }
 
@@ -67,7 +67,7 @@ final class Photo {
     let image: Picture, w: Double, h: Double, file: String, name: String, isPNG: Bool, source: Data
     var exported: Doc?, kept = false, recovered = false
     // Worked out on first use and then kept.
-    var small: (rgba: [UInt8], w: Int, h: Int)?, proxy: (rgba: [UInt8], w: Int, h: Int)?, light: Levels?, depth: Levels?, sky: Sky?, parts: Parts?, found: [String: Op?] = [:]
+    var small: (rgba: [UInt8], w: Int, h: Int)?, proxy: (rgba: [UInt8], w: Int, h: Int)?, light: Levels?, depth: Levels?, sky: Sky?, parts: Parts?, found: [String: Op?] = [:], haze: (map: Picture, air: SIMD4<Float>)?
     init(image: Picture, file: String, source: Data) {
         self.image = image; w = Double(image.w); h = Double(image.h); self.file = file; self.source = source
         let url = URL(filePath: file)

@@ -42,7 +42,7 @@ enum Blend: CaseIterable { case over, cutOut, keep, within, invert, plus, replac
 
 struct Uniforms {
     var size = SIMD2<Float>(), o = SIMD2<Float>(), ux = SIMD2<Float>(1, 0), uy = SIMD2<Float>(0, 1)
-    var uv = SIMD4<Float>(0, 0, 1, 1), colour = SIMD4<Float>(repeating: 1), a = SIMD4<Float>(), b = SIMD4<Float>()
+    var uv = SIMD4<Float>(0, 0, 1, 1), colour = SIMD4<Float>(repeating: 1), a = SIMD4<Float>(), b = SIMD4<Float>(), c = SIMD4<Float>(), d = SIMD4<Float>()
 }
 
 @MainActor final class GPU {
@@ -202,10 +202,10 @@ struct Uniforms {
         run("fill", on: to.texture, blend, u, [], at: at)
     }
     /// One shader from pictures to a new layer of the same size as the first.
-    func made(_ shader: String, _ from: [MTLTexture], a: SIMD4<Float> = .zero, b: SIMD4<Float> = .zero, colour: SIMD4<Float> = .one) -> Layer {
+    func made(_ shader: String, _ from: [MTLTexture], a: SIMD4<Float> = .zero, b: SIMD4<Float> = .zero, c: SIMD4<Float> = .zero, d: SIMD4<Float> = .zero, colour: SIMD4<Float> = .one) -> Layer {
         let to = layer(from[0].width, from[0].height)
         var u = Uniforms()
-        u.a = a; u.b = b; u.colour = colour
+        u.a = a; u.b = b; u.c = c; u.d = d; u.colour = colour
         run(shader, on: to.texture, .replace, u, from)
         return to
     }
@@ -241,7 +241,7 @@ struct Uniforms {
     /// The colours of a tone as a table on the graphics chip. The last few are kept.
     func table(_ m: Tone) -> MTLTexture {
         var tone = m
-        tone.sharpness = 0; tone.blur = 0; tone.bokeh = 0; tone.solid = 0
+        tone.sharpness = 0; tone.texture = 0; tone.dehaze = 0; tone.grain = 0; tone.blur = 0; tone.bokeh = 0; tone.solid = 0
         if let i = tables.firstIndex(where: { $0.tone == tone }) { let t = tables.remove(at: i); tables.append(t); return t.texture }
         let d = MTLTextureDescriptor()
         d.textureType = .type3D; d.pixelFormat = .rgba16Float; d.width = GRID; d.height = GRID; d.depth = GRID; d.usage = .shaderRead; d.storageMode = storage

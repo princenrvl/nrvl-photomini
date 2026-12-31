@@ -71,6 +71,10 @@ select { width: 108px; }
 .sliders label > span { display: flex; align-items: center; gap: 6px; }
 .sliders input[type=color] { width: 22px; height: 18px; }
 #look-amount { margin-bottom: 8px; }
+#levels { width: 100%; height: 56px; display: block; border-radius: 6px; background: var(--base); }
+#light p { font-size: 12px; margin-top: 4px; }
+#light .group { margin: 8px 0; }
+#paste-look:disabled { opacity: .45; }
 #picture-options { margin-top: 8px; }
 #looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
 #looks button { display: flex; flex-direction: column; gap: 3px; padding: 3px 3px 4px; font-size: 11px; line-height: 1.15; white-space: normal; text-align: center; align-items: center; min-width: 0; overflow-wrap: anywhere; }

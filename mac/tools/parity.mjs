@@ -20,6 +20,8 @@ const cases = {
   plain: async () => {},
   light: async () => { await adjust('brightness', 30); await adjust('contrast', 25); await adjust('highlights', -40); await adjust('shadows', 45); },
   colour: async () => { await adjust('saturation', 30); await adjust('vibrance', 40); await adjust('hue', 25); await adjust('warmth', 35); await adjust('tint', -30); },
+  exposure: async () => { await adjust('exposure', 35); }, dehaze: async () => { await adjust('dehaze', 70); }, haze: async () => { await adjust('dehaze', -50); },
+  texture: async () => { await adjust('texture', 80); }, smooth: async () => { await adjust('texture', -80); }, grain: async () => { await shape(); await adjust('grain', 70); },
   sharp: async () => { await adjust('sharpness', 70); }, soft: async () => { await adjust('sharpness', -60); },
   blur: async () => { await shape(); await adjust('blur', 50); }, bokeh: async () => { await shape(); await adjust('bokeh', 55); },
   film: async () => { await shape(); await adjust('wash', 60); }, solid: async () => { await shape(); await adjust('solid', 70); },

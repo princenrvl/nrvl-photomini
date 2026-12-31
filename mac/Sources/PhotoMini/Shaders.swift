@@ -2,7 +2,7 @@
 let shaderSource = """
 #include <metal_stdlib>
 using namespace metal;
-struct U { float2 size, o, ux, uy; float4 uv, colour, a, b; };
+struct U { float2 size, o, ux, uy; float4 uv, colour, a, b, c, d; };
 struct V { float4 at [[position]]; float2 uv; };
 vertex V corner(uint i [[vertex_id]], constant U &u [[buffer(0)]]) {
   float2 c = float2(i & 1, i >> 1), p = u.o + u.ux * c.x + u.uy * c.y;
@@ -36,12 +36,32 @@ fragment float4 film(V v [[stage_in]], constant U &u [[buffer(0)]], texture2d<fl
   float line = (1 - clearness) * (1 - here); float4 c = float4(u.colour.rgb, 1) * here * u.colour.a;
   return float4(line) + c * (1 - line);
 }
-// a: sharpness, coloured, size of the table.
-fragment float4 grade(V v [[stage_in]], constant U &u [[buffer(0)]], texture2d<float> photo [[texture(0)]], texture2d<float> mask [[texture(1)]], texture2d<float> soft [[texture(2)]], texture3d<float> table [[texture(3)]]) {
+static float dust(int2 p) {
+  uint h = uint(p.x) * 374761393u + uint(p.y) * 668265263u;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return float((h ^ (h >> 16)) & 65535u) / 65535;
+}
+static float grain(float2 p) {
+  p -= .5; int2 i = int2(floor(p)); float2 f = p - floor(p); f = f * f * (3 - 2 * f);
+  return mix(mix(dust(i), dust(i + int2(1, 0)), f.x), mix(dust(i + int2(0, 1)), dust(i + 1), f.x), f.y) - .5;
+}
+// a: sharpness, coloured, size of the table, grain. b: blur, texture, dehaze. c: colour of the haze. d: grains across and down.
+// colour: where the photo lies.
+fragment float4 grade(V v [[stage_in]], constant U &u [[buffer(0)]], texture2d<float> photo [[texture(0)]], texture2d<float> mask [[texture(1)]], texture2d<float> soft [[texture(2)]], texture3d<float> table [[texture(3)]], texture2d<float> middle [[texture(4)]], texture2d<float> haze [[texture(5)]]) {
   float4 p = photo.sample(blocky, v.uv), s = soft.sample(blocky, v.uv);
   if (p.a == 0) return float4(0);
-  float3 from = p.rgb / p.a, blurred = s.a > 0 ? s.rgb / s.a : from, c = saturate(u.a.x < 0 ? mix(from, blurred, u.b.x) : from + (from - blurred) * u.a.x);
+  float3 from = p.rgb / p.a, blurred = s.a > 0 ? s.rgb / s.a : from, c = u.a.x < 0 ? mix(from, blurred, u.b.x) : from + (from - blurred) * u.a.x;
+  float2 at = (v.at.xy - u.colour.xy) / u.colour.zw;
+  if (u.b.y != 0) {
+    // Strong edges are left alone, so no bright lines appear around things.
+    float4 m = middle.sample(blocky, v.uv); float3 d = from - (m.a > 0 ? m.rgb / m.a : from); float e = dot(d, float3(.3, .59, .11));
+    c += d * exp(-60 * e * e) * u.b.y;
+  }
+  c = saturate(c);
+  if (u.b.z > 0) c = saturate((c - u.c.rgb) / max(.25, 1 - .9 * u.b.z * haze.sample(smooth, at).r) + u.c.rgb);
+  else if (u.b.z < 0) c = mix(c, u.c.rgb, -u.b.z * (.25 + .5 * haze.sample(smooth, at).r));
   if (u.a.y > 0) c = table.sample(clear, c * (u.a.z - 1) / u.a.z + .5 / u.a.z).rgb;
+  if (u.a.w > 0) { float l = dot(c, float3(.3, .59, .11)); c = saturate(c + grain(at * u.d.xy) * u.a.w * (.35 + .65 * (1 - abs(2 * l - 1)))); }
   return float4(mix(from, c, mask.sample(blocky, v.uv).a) * p.a, p.a);
 }
 // Lens blur. Samples lie on a disc, bright spots weigh more so they open into circles, and anything outside the mask is

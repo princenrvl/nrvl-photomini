@@ -1,5 +1,5 @@
 // Draws colour adjustments through a mask, on the GPU when there is one and in plain JavaScript otherwise.
-import { GRID, bake, changesColour, sample } from './looks.mjs';
+import { GRID, bake, changesColour, changesDetail, sample } from './looks.mjs';
 
 const TILE = 4096; // large exports go through in pieces, so graphics memory stays small
 const VERTEX = `#version 300 es
@@ -7,14 +7,34 @@ in vec2 p; out vec2 uv;
 void main() { uv = vec2(p.x + 1., 1. - p.y) / 2.; gl_Position = vec4(p, 0, 1); }`;
 const FRAGMENT = `#version 300 es
 precision highp float; precision highp sampler3D;
-uniform sampler2D photo, mask, soft; uniform sampler3D table; uniform float sharp, coloured;
+uniform sampler2D photo, mask, soft, mid, haze; uniform sampler3D table; uniform float sharp, coloured;
+uniform vec4 detail, place; uniform vec3 air; uniform vec2 size, grains; // detail: texture, dehaze, grain. place: where the photo lies
 in vec2 uv; out vec4 result;
+float dust(ivec2 p) {
+  uint h = uint(p.x) * 374761393u + uint(p.y) * 668265263u;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return float((h ^ (h >> 16)) & 65535u) / 65535.;
+}
+float grain(vec2 p) {
+  p -= .5; ivec2 i = ivec2(floor(p)); vec2 f = p - floor(p); f = f * f * (3. - 2. * f);
+  return mix(mix(dust(i), dust(i + ivec2(1, 0)), f.x), mix(dust(i + ivec2(0, 1)), dust(i + 1), f.x), f.y) - .5;
+}
 void main() {
   vec4 p = texture(photo, uv), s = texture(soft, uv);
   if (p.a == 0.) { result = vec4(0); return; }
   vec3 from = p.rgb / p.a, blurred = s.a > 0. ? s.rgb / s.a : from;
-  vec3 c = clamp(sharp < 0. ? blurred : from + (from - blurred) * sharp, 0., 1.);
+  vec3 c = sharp < 0. ? blurred : from + (from - blurred) * sharp;
+  vec2 at = (uv * size - place.xy) / place.zw;
+  if (detail.x != 0.) {
+    // Strong edges are left alone, so no bright lines appear around things.
+    vec4 m = texture(mid, uv); vec3 d = from - (m.a > 0. ? m.rgb / m.a : from); float e = dot(d, vec3(.3, .59, .11));
+    c += d * exp(-60. * e * e) * detail.x;
+  }
+  c = clamp(c, 0., 1.);
+  if (detail.y > 0.) c = clamp((c - air) / max(.25, 1. - .9 * detail.y * texture(haze, at).r) + air, 0., 1.);
+  else if (detail.y < 0.) c = mix(c, air, -detail.y * (.25 + .5 * texture(haze, at).r));
   if (coloured > 0.) c = texture(table, c * ${(GRID - 1).toFixed(1)} / ${GRID.toFixed(1)} + ${(0.5 / GRID).toFixed(8)}).rgb;
+  if (detail.z > 0.) { float l = dot(c, vec3(.3, .59, .11)); c = clamp(c + grain(at * grains) * detail.z * (.35 + .65 * (1. - abs(2. * l - 1.))), 0., 1.); }
   result = vec4(mix(from, c, texture(mask, uv).a) * p.a, p.a);
 }`;
 
@@ -72,17 +92,17 @@ function start() {
   const made = screen(FRAGMENT);
   if (!made) return null;
   const { canvas, gl, program } = made;
-  const names = ['photo', 'mask', 'soft', 'table'];
+  const names = ['photo', 'mask', 'soft', 'mid', 'haze', 'table'];
   names.forEach((name, unit) => {
     const type = name === 'table' ? gl.TEXTURE_3D : gl.TEXTURE_2D;
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(type, gl.createTexture());
     for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(type, side, gl.CLAMP_TO_EDGE);
-    for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(type, filter, name === 'table' ? gl.LINEAR : gl.NEAREST);
+    for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(type, filter, name === 'table' || name === 'haze' ? gl.LINEAR : gl.NEAREST);
     gl.uniform1i(gl.getUniformLocation(program, name), unit);
   });
   canvas.addEventListener('webglcontextlost', () => { gpu = undefined; }); // the next draw starts again
-  return { canvas, gl, sharp: gl.getUniformLocation(program, 'sharp'), coloured: gl.getUniformLocation(program, 'coloured'), table: null };
+  return { canvas, gl, at: made.at, table: null, haze: null };
 }
 
 const tables = new WeakMap();
@@ -91,8 +111,11 @@ const solid = context(1, 1);
 solid.fillRect(0, 0, 1, 1);
 
 // Writes `source` to `out` with the adjustments of `m`, only where `mask` is solid. No mask means everywhere.
-export function grade(out, source, mask, m, unit) {
-  const { width, height } = source, coloured = changesColour(m), amount = m.sharpness / 100;
+// `place` tells where the photo lies in `source` (x, y and scale s), its size (w, h), and its haze when `m` needs that.
+export function grade(out, source, mask, m, unit, place = { x: 0, y: 0, s: 1, w: source.width, h: source.height }) {
+  const { width, height } = source, coloured = changesColour(m), amount = m.sharpness / 100, { w: pw, h: ph, s } = place;
+  const cell = Math.max(1, Math.max(pw, ph) / 2500, 1 / s); // a grain is never finer than one pixel of the result
+  const detail = changesDetail(m) && { texture: m.texture / 100 * (m.texture > 0 ? 1.6 : 0.9), dehaze: place.haze ? m.dehaze / 100 : 0, grain: m.grain / 100 * 0.45, haze: place.haze, grains: [pw / cell, ph / cell] };
   // Negative sharpness is a blur that grows with the slider; positive compares against a fixed small blur.
   const radius = amount < 0 ? -amount * unit * 24 : Math.max(0.6, unit * 2.5);
   if (gpu === undefined || gpu?.gl.isContextLost()) gpu = start();
@@ -100,46 +123,98 @@ export function grade(out, source, mask, m, unit) {
     const w = Math.min(TILE, width - x), h = Math.min(TILE, height - y), full = w === width && h === height;
     const piece = image => { if (full) return image; const c = context(w, h); c.drawImage(image, -x, -y); return c.canvas; };
     const photo = piece(source), area = mask ? piece(mask) : solid.canvas;
-    let soft = solid.canvas;
-    if (amount) {
-      const c = context(w, h);
-      c.drawImage(source, -x, -y); // underneath, because blurring fades out towards the borders
-      c.filter = `blur(${radius}px)`;
-      c.drawImage(source, -x, -y);
-      soft = c.canvas;
-    }
-    const done = gpu && !software ? onGpu(photo, area, soft, m, w, h, amount, coloured) : onCpu(photo, mask && area, amount && soft, m, w, h, amount, coloured);
+    const blurred = r => {
+      const pad = full ? 0 : Math.ceil(r * 3), c = context(w + pad * 2, h + pad * 2); // pieces look past their borders, so no seam shows
+      c.drawImage(source, pad - x, pad - y); // underneath, because blurring fades out towards the borders
+      c.filter = `blur(${r}px)`;
+      c.drawImage(source, pad - x, pad - y);
+      if (!pad) return c.canvas;
+      const cut = context(w, h);
+      cut.drawImage(c.canvas, -pad, -pad);
+      return cut.canvas;
+    };
+    const soft = amount ? blurred(radius) : solid.canvas, mid = detail && detail.texture ? blurred(Math.max(1, unit * 8)) : solid.canvas;
+    if (detail) detail.place = [place.x - x, place.y - y, pw * s, ph * s];
+    const done = gpu && !software ? onGpu(photo, area, soft, mid, m, w, h, amount, coloured, detail) : onCpu(photo, mask && area, amount && soft, mid, m, w, h, amount, coloured, detail);
     out.clearRect(x, y, w, h);
     out.drawImage(done, x, y);
   }
 }
 
-function onGpu(photo, mask, soft, m, w, h, amount, coloured) {
-  const { canvas, gl } = gpu;
+function onGpu(photo, mask, soft, mid, m, w, h, amount, coloured, detail) {
+  const { canvas, gl, at } = gpu;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   gl.viewport(0, 0, w, h);
-  [photo, mask, soft].forEach((image, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image); });
-  gl.activeTexture(gl.TEXTURE3);
+  [photo, mask, soft, mid].forEach((image, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image); });
+  if (detail?.dehaze && gpu.haze !== detail.haze) {
+    const { map, w: hw, h: hh } = detail.haze;
+    gl.activeTexture(gl.TEXTURE4);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, hw, hh, 0, gl.RED, gl.UNSIGNED_BYTE, Uint8Array.from(map, v => v * 255));
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gpu.haze = detail.haze;
+  }
+  gl.activeTexture(gl.TEXTURE5);
   if (coloured && gpu.table !== m) {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, GRID, GRID, GRID, 0, gl.RGBA, gl.FLOAT, tableOf(m));
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gpu.table = m;
   }
-  gl.uniform1f(gpu.sharp, amount * (amount > 0 ? 1.8 : 1));
-  gl.uniform1f(gpu.coloured, coloured ? 1 : 0);
+  gl.uniform1f(at('sharp'), amount * (amount > 0 ? 1.8 : 1));
+  gl.uniform1f(at('coloured'), coloured ? 1 : 0);
+  gl.uniform4f(at('detail'), detail ? detail.texture : 0, detail ? detail.dehaze : 0, detail ? detail.grain : 0, 0);
+  if (detail) {
+    gl.uniform4f(at('place'), ...detail.place);
+    gl.uniform2f(at('size'), w, h);
+    gl.uniform2f(at('grains'), ...detail.grains);
+    gl.uniform3f(at('air'), ...(detail.haze?.air ?? [1, 1, 1]));
+  }
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   return canvas;
 }
 
-function onCpu(photo, mask, soft, m, w, h, amount, coloured) {
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const between = (a, b, t) => a + (b - a) * t;
+function dust(x, y) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) & 65535) / 65535;
+}
+function grain(x, y) {
+  x -= 0.5; y -= 0.5;
+  const i = Math.floor(x), j = Math.floor(y), ease = f => f * f * (3 - 2 * f), u = ease(x - i), v = ease(y - j);
+  return between(between(dust(i, j), dust(i + 1, j), u), between(dust(i, j + 1), dust(i + 1, j + 1), u), v) - 0.5;
+}
+// The haze at a spot given in fractions of the photo.
+function hazeAt({ map, w, h }, x, y) {
+  x = Math.min(w - 1, Math.max(0, x * w - 0.5)); y = Math.min(h - 1, Math.max(0, y * h - 0.5));
+  const i = Math.min(w - 2, x | 0), j = Math.min(h - 2, y | 0), at = (dx, dy) => map[Math.max(0, j + dy) * w + Math.max(0, i + dx)];
+  return between(between(at(0, 0), at(1, 0), x - i), between(at(0, 1), at(1, 1), x - i), y - j);
+}
+// The same steps as in the shader. `c` is one colour from 0 to 1, `from` is what it was and `mid` its surroundings.
+function addDetail(c, from, mid, { texture, dehaze, haze }, x, y) {
+  if (texture) {
+    const d = from.map((v, i) => v - mid[i]), e = d[0] * 0.3 + d[1] * 0.59 + d[2] * 0.11, k = Math.exp(-60 * e * e) * texture;
+    for (let i = 0; i < 3; i++) c[i] += d[i] * k;
+  }
+  for (let i = 0; i < 3; i++) c[i] = clamp01(c[i]);
+  if (!dehaze) return;
+  const a = hazeAt(haze, x, y);
+  for (let i = 0; i < 3; i++) c[i] = dehaze > 0 ? clamp01((c[i] - haze.air[i]) / Math.max(0.25, 1 - 0.9 * dehaze * a) + haze.air[i]) : between(c[i], haze.air[i], -dehaze * (0.25 + 0.5 * a));
+}
+
+function onCpu(photo, mask, soft, mid, m, w, h, amount, coloured, detail) {
   const read = image => { const c = context(w, h, { willReadFrequently: true }); c.drawImage(image, 0, 0); return c.getImageData(0, 0, w, h); };
-  const image = read(photo), p = image.data, a = mask && read(mask).data, s = soft && read(soft).data, table = coloured && tableOf(m), c = [0, 0, 0];
+  const image = read(photo), p = image.data, a = mask && read(mask).data, s = soft && read(soft).data, near = detail && detail.texture && read(mid).data, table = coloured && tableOf(m), c = [0, 0, 0];
   for (let i = 0; i < p.length; i += 4) {
     const k = a ? a[i + 3] / 255 : 1;
     if (!k || !p[i + 3]) continue;
     for (let j = 0; j < 3; j++) { const v = p[i + j]; c[j] = Math.min(1, Math.max(0, (!s ? v : amount < 0 ? s[i + j] : v + (v - s[i + j]) * amount * 1.8) / 255)); }
-    const to = table ? sample(table, GRID, c) : c;
+    const n = i >> 2, x = detail && ((n % w) + 0.5 - detail.place[0]) / detail.place[2], y = detail && (((n / w) | 0) + 0.5 - detail.place[1]) / detail.place[3];
+    if (detail) addDetail(c, [0, 1, 2].map(j => p[i + j] / 255), near && [0, 1, 2].map(j => near[i + j] / 255), detail, x, y);
+    let to = table ? sample(table, GRID, c) : c;
+    if (detail && detail.grain) { const l = to[0] * 0.3 + to[1] * 0.59 + to[2] * 0.11, g = grain(x * detail.grains[0], y * detail.grains[1]) * detail.grain * (0.35 + 0.65 * (1 - Math.abs(2 * l - 1))); to = [0, 1, 2].map(j => clamp01(to[j] + g)); }
     for (let j = 0; j < 3; j++) p[i + j] += (to[j] * 255 - p[i + j]) * k;
   }
   const out = context(w, h);

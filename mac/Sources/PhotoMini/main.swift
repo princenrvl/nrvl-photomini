@@ -72,6 +72,7 @@ import SwiftUI
         case "\\": studio.compare(true)
         case "[", "]": studio.brushSize = clamp(studio.brushSize + (k == "]" ? 4 : -4), 1, 100); studio.draw()
         case " ": studio.spaceDown = true; studio.showCursor()
+        case "\u{1b}" where studio.picking: studio.picking = false; studio.showCursor()
         case "\u{1b}": if studio.drag == nil { return false }; studio.cancelDrag()
         case "\u{F702}", "\u{F703}": guard let w = studio.wipe else { return false }; studio.wipe = clamp(w + (k == "\u{F702}" ? -0.02 : 0.02)); studio.draw()
         default: guard !e.isARepeat, let t = Tool.allCases.first(where: { $0.key == k }) else { return false }; studio.setTool(t)

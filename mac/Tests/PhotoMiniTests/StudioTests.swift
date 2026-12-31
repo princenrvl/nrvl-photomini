@@ -139,6 +139,22 @@ let CHIP = Brain.Chip(rawValue: ProcessInfo.processInfo.environment["PHOTOMINI_C
         await r.drag((0.885, 0.5), (0.5, 0.5)); let moved = try await r.file(); #expect(near(moved[0.9, 0.5], was[0.9, 0.5])); #expect(moved[0.48, 0.5][1] < 10); #expect(s.doc.masks.count == 3)
         s.removeMask(); #expect(s.doc.masks.count == 2)
     }
+    @Test func lightHelpers() async throws {
+        // A pale, warm scene with something in it that should be grey.
+        try await r.draw(900, 600, { c in
+            c.setFillColor(ink("#b09a70")); c.fill(CGRect(x: 0, y: 0, width: 900, height: 600))
+            for i in 0..<9 { c.setFillColor(ink("#6a5a3c")); c.fill(CGRect(x: 40 + i * 100, y: 100, width: 20, height: 500)) }
+            c.setFillColor(ink("#c8b48c")); c.fill(CGRect(x: 420, y: 260, width: 60, height: 60))
+        })
+        let was = try await r.file(); s.select(0); #expect(s.active.tone.isPlainLight)
+        s.autoLight(); #expect(s.active.tone.contrast > 0 && s.active.tone.dehaze > 0); #expect(try await r.file().off(was) > 0.5)
+        s.resetLight(); #expect(s.active.tone.isPlainLight); #expect(try await r.file().off(was, 0) == 0); s.undo(); #expect(s.active.tone.contrast > 0, "reset can be undone"); r.undoAll()
+        let masks = s.doc.masks.count; s.setTool(.smart); s.pickWhite(); #expect(s.picking); await r.click(0.5, 290 / 600)
+        let c = try await r.file()[0.5, 290 / 600]; #expect(c[0...2].max()! - c[0...2].min()! <= 6, "\(c)"); #expect(!s.picking && s.doc.masks.count == masks)
+        r.set(\.texture, 30); let tone = s.active.tone; s.copyLook(); s.setTool(.shape); s.newMask(); await r.drag((0.1, 0.1), (0.4, 0.6)); s.pasteLook(); #expect(s.active.tone == tone && !s.active.ops.isEmpty)
+        s.pickWhite(); s.setTool(.brush); #expect(!s.picking, "another tool stops the picking"); r.undoAll()
+        s.countNow(); let before = s.levels; #expect(before?.bright == 0); r.set(\.exposure, 100); s.countNow(); #expect(s.levels != before && (s.levels?.bright ?? 0) > 0.005); r.undoAll()
+    }
     @Test func filtersCubesAndSecondPhotos() async throws {
         try await r.draw(900, 600, balls([(450, 300, 100)])); let was = try await r.file()
         #expect(s.looks.count >= 56); s.select(0)

@@ -191,15 +191,26 @@ struct Edit: View {
                     }
                     title("Edit")
                     ForEach(s.doc.masks.indices, id: \.self) { i in Button(s.maskName(i)) { s.select(i) }.buttonStyle(Flat(on: i == s.doc.active, wide: true, raised: true, left: true)).marked(i == 0 ? "whole photo" : nil) }
+                    HStack(spacing: 8) {
+                        Button("Copy look") { s.copyLook() }.buttonStyle(Flat(wide: true, raised: true)).disabled(!m.hasLook).help("Copies the light, colours and filter of the selected mask")
+                        Button("Paste look") { s.pasteLook() }.buttonStyle(Flat(wide: true, raised: true)).disabled(s.copied == nil)
+                    }
                     HStack(spacing: 8) { Button("New mask") { s.newMask() }.buttonStyle(Flat(wide: true, raised: true)); Button("Remove") { s.removeMask() }.buttonStyle(Flat(raised: true)).disabled(!some) }
                     HStack(spacing: 8) {
                         Button("Combine") { s.popup = .combine }.buttonStyle(Flat(wide: true, raised: true, pad: 4)).disabled(!some || others.isEmpty).pop(s, .combine, .leading) { Combine(s: s, others: others) }
                         Button("Behind subject") { Task { await s.addFound("subjects", .sub) } }.buttonStyle(Flat(wide: true, raised: true, pad: 4)).disabled(!some).help("Hides this mask where the main subject is").marked("behind")
                     }
                     fold("Light and colour", $light) {
+                        Graph(levels: s.levels, theme: s.theme)
+                        if let lost { Text(lost).font(face(12)).foregroundStyle(s.theme.muted).fixedSize(horizontal: false, vertical: true) }
+                        HStack(spacing: 8) {
+                            Button("Auto") { s.autoLight() }.buttonStyle(Flat(wide: true, raised: true)).help("Sets light and colour to a good starting point")
+                            Button("Pick white") { s.pickWhite() }.buttonStyle(Flat(on: s.picking, wide: true, raised: true)).help("Click something grey or white to take a colour cast away")
+                        }
                         ForEach(SLIDERS, id: \.name) { x in slider(x.name, m.tone[keyPath: x.key], x.low, x.high) { v in { $0.tone[keyPath: x.key] = v } }.id(x.name) }
                         row(HStack(spacing: 6) { label("Colour film"); Ink(name: "Film colour", hex: m.tone.washColour, change: { c in s.slide { $0.tone.washColour = c } }, done: { s.commit() }) }, Track("Colour film strength", m.tone.wash, width: 80, change: { v in s.slide { $0.tone.wash = v } }, done: { s.commit() }))
                         row(HStack(spacing: 6) { label("Solid colour"); Ink(name: "Solid colour", hex: m.tone.solidColour, change: { c in s.slide { $0.tone.solidColour = c } }, done: { s.commit() }) }, Track("Solid colour strength", m.tone.solid, width: 80, change: { v in s.slide { $0.tone.solid = v } }, done: { s.commit() }))
+                        Button("Reset light and colour") { s.resetLight() }.buttonStyle(Flat(wide: true, raised: true)).disabled(m.tone.isPlainLight)
                     }
                     fold("Curves", $curves) {
                         Choice([("all", "All"), ("red", "Red"), ("green", "Green"), ("blue", "Blue")], s.channel, spread: true, raised: true) { s.channel = $0 }
@@ -227,6 +238,10 @@ struct Edit: View {
                 }.padding(EdgeInsets(top: 10, leading: 12, bottom: 16, trailing: 12))
             }.onChange(of: s.lesson?.i) { if let k = s.lesson?.step?.show { light = light || SLIDERS.contains { $0.name == k }; withAnimation { r.scrollTo(k) } } }
         }.frame(width: 252).background(s.theme.panel)
+    }
+    private var lost: String? {
+        let l = s.levels, parts = [(l?.bright ?? 0) > 0.01 ? "bright" : nil, (l?.dark ?? 0) > 0.01 ? "dark" : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : "Some \(parts.joined(separator: " and ")) areas have lost their detail."
     }
     private var others: [Int] { s.doc.masks.indices.dropFirst().filter { $0 != s.doc.active && !s.doc.masks[$0].ops.isEmpty } }
     private func title(_ t: String) -> some View { Text(t).font(face(13, 700, width: 108)).padding(.top, 10).accessibilityAddTraits(.isHeader) }
@@ -268,6 +283,25 @@ private struct Combine: View {
     }
 }
 /// Click to add a point, drag to move it, double-click to remove it.
+/// How much of the photo is dark, middle and bright.
+private struct Graph: View {
+    let levels: LevelCount?, theme: Theme
+    var body: some View {
+        SwiftUI.Canvas { g, size in
+            guard let bins = levels?.bins else { return }
+            let top = Double(max(1, bins.flatMap { $0[1..<63] }.max()!)) // the outer steps may tower over the rest
+            for (b, c) in zip(bins, [Color(hex: "#e5484d"), Color(hex: "#30a46c"), Color(hex: "#3e7bfa"), theme.ink]) {
+                var p = Path()
+                p.move(to: CGPoint(x: 0, y: size.height))
+                for (i, v) in b.enumerated() { p.addLine(to: CGPoint(x: Double(i) / 63 * size.width, y: size.height - min(1, Double(v) / top) * (size.height - 3))) }
+                p.addLine(to: CGPoint(x: size.width, y: size.height))
+                g.fill(p, with: .color(c.opacity(0.5)))
+            }
+        }
+        .frame(height: 56).background(theme.ground).clipShape(RoundedRectangle(cornerRadius: 6))
+        .accessibilityElement().accessibilityLabel("How much of the photo is dark, middle and bright")
+    }
+}
 private struct Curve: View {
     let s: Studio
     @State private var held: Int?

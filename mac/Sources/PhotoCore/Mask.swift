@@ -132,7 +132,7 @@ public func boxBlur(_ src: [Float], _ w: Int, _ h: Int, _ r: Int) -> [Float] {
 struct Shared<T>: @unchecked Sendable { let p: UnsafeMutableBufferPointer<T>; init(_ p: UnsafeMutableBufferPointer<T>) { self.p = p } }
 
 /// Guided filter (He et al.): pulls a soft mask onto the edges of the grey photo.
-public func snapToEdges(_ alpha: [Float], _ grey: [Float], _ w: Int, _ h: Int, _ r: Int, eps: Float = 1e-3) -> [Float] {
+public func snapToEdges(_ alpha: [Float], _ grey: [Float], _ w: Int, _ h: Int, _ r: Int, eps: Float = 1e-3, stretch: Float = 1.6) -> [Float] {
     let n = w * h
     func make(_ f: (Int) -> Float) -> [Float] { [Float](unsafeUninitializedCapacity: n) { b, c in for i in 0..<n { b[i] = f(i) }; c = n } }
     let mg = boxBlur(grey, w, h, r), ma = boxBlur(alpha, w, h, r), cov = boxBlur(make { grey[$0] * alpha[$0] }, w, h, r), vari = boxBlur(make { grey[$0] * grey[$0] }, w, h, r)
@@ -140,7 +140,7 @@ public func snapToEdges(_ alpha: [Float], _ grey: [Float], _ w: Int, _ h: Int, _
     let b = make { ma[$0] - a[$0] * mg[$0] }
     let A = boxBlur(a, w, h, r), B = boxBlur(b, w, h, r)
     // The stretch restores solid insides and clean outsides that the averaging greyed out.
-    return make { clamp((A[$0] * grey[$0] + B[$0] - 0.5) * 1.6 + 0.5) }
+    return make { clamp((A[$0] * grey[$0] + B[$0] - 0.5) * stretch + 0.5) }
 }
 
 /// Selects pixels near the colour at (x, y): the touching patch, or every match in the picture.

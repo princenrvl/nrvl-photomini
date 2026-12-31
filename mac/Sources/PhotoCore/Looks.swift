@@ -24,6 +24,7 @@ public final class Look: Identifiable, @unchecked Sendable {
 }
 
 public struct Tone: Equatable, @unchecked Sendable {
+    public var exposure = 0.0, dehaze = 0.0, texture = 0.0, grain = 0.0
     public var brightness = 0.0, contrast = 0.0, highlights = 0.0, shadows = 0.0, warmth = 0.0, tint = 0.0, saturation = 0.0, vibrance = 0.0, hue = 0.0, sharpness = 0.0, blur = 0.0, bokeh = 0.0
     public var curves: [String: [Point]] = [:], mixer: [String: [Double]] = [:]
     public var wash = 0.0, washColour = "#c2203a", look: Look?, lookAmount = 100.0
@@ -32,8 +33,10 @@ public struct Tone: Equatable, @unchecked Sendable {
     public static func == (a: Tone, b: Tone) -> Bool {
         a.numbers == b.numbers && a.curves == b.curves && a.mixer == b.mixer && a.washColour == b.washColour && a.solidColour == b.solidColour && a.look === b.look
     }
-    private var numbers: [Double] { [brightness, contrast, highlights, shadows, warmth, tint, saturation, vibrance, hue, sharpness, blur, bokeh, wash, lookAmount, solid] }
-    public var changesColour: Bool { [brightness, contrast, highlights, shadows, warmth, tint, saturation, vibrance, hue, wash].contains { $0 != 0 } || !curves.isEmpty || !mixer.isEmpty || (look != nil && lookAmount != 0) }
+    private var numbers: [Double] { [exposure, dehaze, texture, grain, brightness, contrast, highlights, shadows, warmth, tint, saturation, vibrance, hue, sharpness, blur, bokeh, wash, lookAmount, solid] }
+    /// Changes that need the pixels around a spot, or its place in the photo, so a table of colours cannot hold them.
+    public var changesDetail: Bool { sharpness != 0 || texture != 0 || dehaze != 0 || grain != 0 }
+    public var changesColour: Bool { [exposure, brightness, contrast, highlights, shadows, warmth, tint, saturation, vibrance, hue, wash].contains { $0 != 0 } || !curves.isEmpty || !mixer.isEmpty || (look != nil && lookAmount != 0) }
 }
 
 /// A smooth line through the points of a curve that never overshoots them, as 256 steps.
@@ -82,19 +85,20 @@ private func mixHues(_ c: RGB, _ mixer: [String: [Double]], _ turn: Double) -> R
 
 /// Applies the sliders (-100 to 100) to sRGB colours (0 to 1). Made once for each set of sliders, then used many times.
 public struct Adjuster {
-    let m: Tone, gains: RGB, k: Double, curves: [String: [Double]], film: RGB
+    let m: Tone, gains: RGB, k: Double, open: Double, curves: [String: [Double]], film: RGB
     public init(_ m: Tone) {
         self.m = m
         let w = m.warmth / 100, t = m.tint / 100, g = RGB(1 + 0.6 * w + 0.12 * t, 1 - 0.2 * t, 1 - 0.6 * w + 0.12 * t)
         gains = g / luma(g)
         k = pow(2, m.brightness / 40)
+        open = pow(2, m.exposure / 50) // two stops each way
         curves = m.curves.mapValues(curveTable)
         film = rgb(of: m.washColour)
     }
     public func callAsFunction(_ rgb: RGB) -> RGB {
         var c = rgb
         // This curve keeps black and white in place, so skies do not clip when they brighten.
-        for i in 0..<3 { let l = clamp(pow(rgb[i], 2.2) * gains[i]); c[i] = pow(l * k / (1 + l * (k - 1)), 1 / 2.2) }
+        for i in 0..<3 { let l = clamp(pow(rgb[i], 2.2) * gains[i] * open); c[i] = pow(l * k / (1 + l * (k - 1)), 1 / 2.2) }
         let amount = m.contrast / 100
         for i in 0..<3 { c[i] = amount > 0 ? mix(c[i], bend(c[i]), amount) : mix(c[i], 0.5, -amount * 0.6) }
         let l = luma(c), lift = 1 + m.highlights / 100 * 0.45 * ramp(0.35, 1, l) + m.shadows / 100 * 0.9 * (1 - ramp(0, 0.55, l))
@@ -107,6 +111,39 @@ public struct Adjuster {
         let to = film * (0.3 + 0.9 * luma(c))
         return clamped(c + (to - c) * (m.wash / 100))
     }
+}
+
+/// Warmth and tint that turn this colour into a grey: both sides of the gains in `Adjuster`, solved for equal red, green and blue.
+public func neutralise(_ rgb: RGB) -> (warmth: Double, tint: Double) {
+    let r = pow(max(rgb.x, 0.004), 2.2), g = pow(max(rgb.y, 0.004), 2.2), b = pow(max(rgb.z, 0.004), 2.2), p = 0.12 * r + 0.2 * g, q = 0.12 * b + 0.2 * g, d = 0.6 * r * q + 0.6 * b * p
+    func limit(_ v: Double) -> Double { Double(round(half: min(100, max(-100, v * 100)))) }
+    return (limit(((g - r) * q - (g - b) * p) / d), limit((0.6 * r * (g - b) + 0.6 * b * (g - r)) / d))
+}
+/// A starting point for light and colour, on top of `m`. `weight` says how much each pixel counts, from 0 to 1. Nothing when none counts.
+public func autoTone(_ rgba: [UInt8], _ m: Tone = Tone(), weight: ((Int) -> Double)? = nil) -> Tone? {
+    var bins = [Double](repeating: 0, count: 256), all = 0.0, colourful = 0.0
+    for i in 0..<rgba.count / 4 {
+        let w = weight?(i) ?? 1
+        if w == 0 || rgba[i * 4 + 3] == 0 { continue }
+        let c = RGB(Double(rgba[i * 4]), Double(rgba[i * 4 + 1]), Double(rgba[i * 4 + 2]))
+        bins[min(255, Int(luma(c)))] += w; all += w; colourful += (c.max() - c.min()) / 255 * w
+    }
+    if all < 1 { return nil }
+    func at(_ share: Double) -> Double { var sum = 0.0; for i in 0..<256 { sum += bins[i]; if sum >= all * share { return Double(i) / 255 } }; return 1 }
+    func within(_ v: Double, _ a: Double, _ b: Double) -> Double { Double(round(half: min(b, max(a, v)))) }
+    func odds(_ v: Double) -> Double { let l = pow(min(0.98, max(0.02, v)), 2.2); return l / (1 - l) }
+    let dark = at(0.1)
+    colourful /= all
+    var t = m
+    t.exposure = 0
+    // Only part of the way to the middle, so a night photo stays a night photo.
+    t.brightness = within(40 * log2(odds(0.46) / odds(at(0.5))) * 0.45, -35, 45)
+    t.contrast = within((0.72 - (at(0.9) - dark)) * 60, 0, 30)
+    t.highlights = within((at(0.99) - 0.93) * -500, -35, 0)
+    t.shadows = within((0.12 - dark) * 250, 0, 30)
+    t.dehaze = within((at(0.01) - 0.12) * 160, 0, 40)
+    t.vibrance = colourful < 0.02 ? 0 : within((0.3 - colourful) * 100, 0, 25)
+    return t
 }
 
 // Built-in filters, written for PhotoMini as formulas: nothing here is copied from a LUT pack.

@@ -89,7 +89,7 @@ export function boxBlur(src, w, h, r) {
 }
 
 // Guided filter (He et al.): pulls a soft mask onto the edges of the grey photo.
-export function snapToEdges(alpha, grey, w, h, r, eps = 1e-3) {
+export function snapToEdges(alpha, grey, w, h, r, eps = 1e-3, stretch = 1.6) {
   const mul = (a, b) => a.map((v, i) => v * b[i]);
   const blur = a => boxBlur(a, w, h, r);
   const mg = blur(grey), ma = blur(alpha), cov = blur(mul(grey, alpha)), vari = blur(mul(grey, grey));
@@ -97,7 +97,7 @@ export function snapToEdges(alpha, grey, w, h, r, eps = 1e-3) {
   const b = ma.map((v, i) => v - a[i] * mg[i]);
   const A = blur(a), B = blur(b);
   // The stretch restores solid insides and clean outsides that the averaging greyed out.
-  return grey.map((g, i) => clamp01((A[i] * g + B[i] - 0.5) * 1.6 + 0.5));
+  return grey.map((g, i) => clamp01((A[i] * g + B[i] - 0.5) * stretch + 0.5));
 }
 
 // Selects pixels near the colour at (x, y): the touching patch, or every match in the picture.

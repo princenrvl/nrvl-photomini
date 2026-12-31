@@ -114,7 +114,7 @@ extension Studio {
         photo = p
         renderer = Renderer(p, d)
         doc = d; before = nil; past = []; future = []
-        hover = nil; live = nil; pointer = nil; wipe = nil; drag = nil; comparing = false; lesson = nil; encoded = nil
+        hover = nil; live = nil; pointer = nil; wipe = nil; drag = nil; picking = false; levels = nil; comparing = false; lesson = nil; encoded = nil
         mode = .mask; tool = .smart; result = view.result; format = view.format; limit = view.limit; quality = view.quality; ratio = "free"; action = .add
         fitted = true; projectFile = nil
         ai = ai == .ready ? .reading : ai

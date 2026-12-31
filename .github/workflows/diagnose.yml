@@ -1,0 +1,25 @@
+name: Diagnose
+on: pull_request
+permissions: { contents: read, actions: read }
+jobs:
+  intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { name: installers-mac, path: files, run-id: 53014281426, github-token: "${{ github.token }}" }
+      - run: |
+          set +e
+          ditto -x -k files/PhotoMini-*-mac.zip app
+          PHOTOMINI_OPEN="$PWD/test/fixtures/coffee.png" PHOTOMINI_CHECK="$PWD/cutout.png" app/PhotoMini.app/Contents/MacOS/PhotoMini
+          swiftc -O .github/diagnose/try.swift -o try
+          for m in start strip end decoder depth parts; do for u in cpu gpu; do echo "== $m $u"; ./try app/PhotoMini.app/Contents/Resources $m $u 2>&1 | tail -3; done; done
+          sleep 5
+          python3 - <<'P'
+          import glob,json,os
+          for f in sorted(glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/*.ips'))):
+              j=json.loads(open(f).read().split('\n',1)[1]); im=j['usedImages']; print('==',os.path.basename(f))
+              for x in j['threads'][j['faultingThread']]['frames'][:45]: print('  ',im[x['imageIndex']].get('name'),x.get('symbol'),x.get('sourceLine',''))
+          P
+          true

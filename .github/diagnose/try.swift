@@ -10,5 +10,5 @@ for (n, d) in m.modelDescription.inputDescriptionsByName {
     v.withUnsafeMutableBytes { p, _ in _ = p.initializeMemory(as: UInt8.self, repeating: 0) }
     x[n] = MLFeatureValue(multiArray: v)
 }
-let t = Date(); _ = try m.prediction(from: MLDictionaryFeatureProvider(dictionary: x))
-print("ran in", Date().timeIntervalSince(t))
+for _ in 0..<4 { let t = Date(); _ = try m.prediction(from: MLDictionaryFeatureProvider(dictionary: x)); print(String(format: "%.2f", Date().timeIntervalSince(t)), terminator: " "); fflush(stdout) }
+print()

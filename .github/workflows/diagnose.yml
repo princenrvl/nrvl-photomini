@@ -12,14 +12,7 @@ jobs:
       - run: |
           set +e
           ditto -x -k files/PhotoMini-*-mac.zip app
-          PHOTOMINI_OPEN="$PWD/test/fixtures/coffee.png" PHOTOMINI_CHECK="$PWD/cutout.png" app/PhotoMini.app/Contents/MacOS/PhotoMini
+          curl -sLo old.zip https://github.com/princenrvl/nrvl-photomini/releases/download/v0.1.7/PhotoMini-0.1.7-mac.zip && ditto -x -k old.zip old
           swiftc -O .github/diagnose/try.swift -o try
-          for m in start strip end decoder depth parts; do for u in cpu gpu; do echo "== $m $u"; ./try app/PhotoMini.app/Contents/Resources $m $u 2>&1 | tail -3; done; done
-          sleep 5
-          python3 - <<'P'
-          import glob,json,os
-          for f in sorted(glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/*.ips'))):
-              j=json.loads(open(f).read().split('\n',1)[1]); im=j['usedImages']; print('==',os.path.basename(f))
-              for x in j['threads'][j['faultingThread']]['frames'][:45]: print('  ',im[x['imageIndex']].get('name'),x.get('symbol'),x.get('sourceLine',''))
-          P
+          for d in old app; do for m in start end; do for u in gpu cpu; do echo "== $d $m $u"; ./try $d/PhotoMini.app/Contents/Resources $m $u 2>&1 | tail -3; done; done; done
           true

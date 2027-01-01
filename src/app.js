@@ -1,5 +1,6 @@
 import { grade, lensBlur } from './grade.mjs';
 import { fixLight, straighten } from './best.mjs';
+import * as C from './cull.mjs';
 import { GROUPS, HUES, LIGHT, LOOKS, NEUTRAL, adjust, autoTone, changesColour, changesDetail, curveTable, hasLook, narrow, neutralise, parseCube, sample as readTable, unpackLooks, widen } from './looks.mjs';
 import { bounds, centredCrop, cleanLogits, dragCrop, isBackdrop, isGround, outputSize, pickColour, resample, standouts, toAlpha } from './mask.mjs';
 import { matchTable } from './match.mjs';
@@ -2211,6 +2212,69 @@ async function editMany(files) {
   refresh();
 }
 
+// ---------- Choosing the best photos ----------
+// It suggests what to keep and copies that; the photos themselves are never changed.
+let culled = [], culling = false, stopCull = false;
+// The earliest date near the start of a file is when the photo was taken. Later ones are from editing.
+async function takenAt(file) {
+  const dates = new TextDecoder('latin1').decode(await file.slice(0, 262_144).arrayBuffer()).match(/(?:19|20)\d\d:[01]\d:[0-3]\d [0-2]\d:[0-5]\d:[0-5]\d/g);
+  return dates ? Date.parse(`${dates.sort()[0].replace(/^(....):(..):(..) /, '$1-$2-$3T')}Z`) / 1000 || null : null;
+}
+function cullCount() { const n = culled.filter(c => c.keep).length; $('#cull-count').textContent = `Keeping ${n} of ${culled.length}`; $('#cull-copy').disabled = !n; }
+async function cullPhotos(files) {
+  if (!files.length || culling) return;
+  const box = $('#cull'), bar = $('#cull-bar'), note = $('#cull-note'), list = $('#cull-list'), unread = [];
+  const working = on => { bar.hidden = !on; list.hidden = $('#cull-count').hidden = $('#cull-copy').hidden = on; $('#cull-close').textContent = on ? 'Stop' : 'Close'; culling = on; };
+  culled = []; stopCull = false; bar.max = files.length;
+  working(true);
+  $('#cull-title').textContent = `Looking at ${files.length} photos`;
+  box.showModal();
+  for (const [i, file] of files.entries()) {
+    if (stopCull) break;
+    bar.value = i; note.textContent = file.name;
+    let img;
+    try {
+      img = await decode(file);
+      const { canvas: c } = scaled(img, 640), rgba = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      culled.push({ file, thumb: await new Promise(done => scaled(img, 480).canvas.toBlob(done, 'image/jpeg', 0.8)), ...C.look(rgba, c.width, c.height), time: await takenAt(file) });
+    } catch (e) { console.warn(e); unread.push(file.name); } finally { img?.close(); }
+  }
+  working(false);
+  if (stopCull) return box.close();
+  culled.sort((a, b) => a.file.name.localeCompare(b.file.name, undefined, { numeric: true }));
+  if (culled.every(c => c.time != null)) culled.sort((a, b) => a.time - b.time);
+  const groups = C.group(culled).map(g => { const shots = g.map(i => culled[i]), { keep, notes } = C.choose(shots); shots.forEach((c, i) => { c.keep = i === keep; c.note = notes[i]; }); return shots; });
+  const row = (title, shots) => {
+    const h = document.createElement('h3'), grid = document.createElement('div');
+    h.textContent = title;
+    grid.append(...shots.map(c => {
+      const b = document.createElement('button'), word = document.createElement('span'), why = document.createElement('small'), picture = new Image();
+      picture.src = URL.createObjectURL(c.thumb); picture.alt = '';
+      const draw = () => { b.setAttribute('aria-pressed', c.keep); word.textContent = c.keep ? '✓ Keep' : 'Leave out'; };
+      b.title = c.file.name; b.setAttribute('aria-label', `${c.file.name} ${c.note}`); why.textContent = c.note;
+      b.append(picture, word, why); draw();
+      b.onclick = () => { c.keep = !c.keep; draw(); cullCount(); };
+      return b;
+    }));
+    return [h, grid];
+  };
+  const many = groups.filter(g => g.length > 1), alone = groups.filter(g => g.length === 1).flat();
+  list.replaceChildren(...many.flatMap(g => row(`${g.length} shots of one scene`, g)), ...(alone.length ? row(many.length ? 'On their own' : 'No photos of the same scene', alone) : []));
+  $('#cull-title').textContent = 'Choose the best photos';
+  note.textContent = `Click a photo to keep it or leave it out. Your photos stay where they are; the kept ones are copied.${unread.length ? ` Could not read: ${unread.slice(0, 6).join(', ')}${unread.length > 6 ? ` and ${unread.length - 6} more` : ''}.` : ''}`;
+  cullCount();
+}
+async function copyKept() {
+  const kept = culled.filter(c => c.keep), failed = [];
+  if (!(await desktop.chooseFolder())) return;
+  $('#cull-copy').disabled = true;
+  let first;
+  for (const { file } of kept) try { const to = await desktop.saveInFolder(await file.arrayBuffer(), file.name); first ??= to; } catch (e) { console.warn(e); failed.push(file.name); }
+  $('#cull').close();
+  const text = `${kept.length - failed.length} of ${kept.length} photos copied.${failed.length ? ` Not copied: ${failed.slice(0, 6).join(', ')}${failed.length > 6 ? ` and ${failed.length - 6} more` : ''}.` : ''}`;
+  if (first) toast(text, 'Show files', () => desktop.reveal(first)); else toast(text);
+}
+
 // ---------- Controls ----------
 const persist = () => localStorage.setItem('settings', JSON.stringify({ ...saved, theme: opt.theme, device: opt.device }));
 function choice(name, value) {
@@ -2333,6 +2397,13 @@ on('#teach', 'click', () => { $('#more').hidePopover(); $('#lessons').showPopove
 on('#teach2', 'click', () => $('#lessons').showPopover());
 on('#many', 'click', () => { $('#more').hidePopover(); $('#files').click(); });
 on('#files', 'change', e => { const files = [...e.target.files]; e.target.value = ''; editMany(files); });
+on('#cull-open', 'click', () => { $('#more').hidePopover(); $('#cull-files').click(); });
+on('#cull-open2', 'click', () => $('#cull-files').click());
+on('#cull-files', 'change', e => { const files = [...e.target.files]; e.target.value = ''; cullPhotos(files); });
+on('#cull-copy', 'click', copyKept);
+on('#cull-close', 'click', () => { if (culling) stopCull = true; else $('#cull').close(); });
+on('#cull', 'cancel', e => { if (culling) { e.preventDefault(); stopCull = true; } });
+on('#cull', 'close', () => { for (const i of document.querySelectorAll('#cull-list img')) URL.revokeObjectURL(i.src); culled = []; $('#cull-list').replaceChildren(); });
 on('#batch-stop', 'click', () => { if (stopBatch) $('#batch').close(); else { stopBatch = true; $('#batch-stop').textContent = 'Stopping…'; } });
 on('#batch', 'cancel', e => { if (!stopBatch) { e.preventDefault(); stopBatch = true; } });
 for (const el of document.querySelectorAll('[data-back]')) {

@@ -15,7 +15,7 @@ struct Press { var shift = false, option = false, middle = false }
 @MainActor @Observable final class Studio {
     enum AI { case loading, reading, ready, failed }
     enum Popup { case themes, more, styles, find, combine, history, lessons, devices, news }
-    enum Panel: String, Identifiable { case moving, sheet, batch; var id: String { rawValue } }
+    enum Panel: String, Identifiable { case moving, sheet, batch, cull; var id: String { rawValue } }
 
     @ObservationIgnored let gpu = GPU.shared
     @ObservationIgnored let brain = Brain()
@@ -93,6 +93,7 @@ struct Press { var shift = false, option = false, middle = false }
     var ideas: [Idea] = []
     var progress: Double?
     var batch = Batch()
+    var cull = Cull()
     var scene: Scene?
     var moveKind = "sway"
     var moveSeconds = 4.0

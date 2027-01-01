@@ -87,7 +87,7 @@ import SwiftUI
         func menu(_ title: String, _ items: [NSMenuItem]) { let i = NSMenuItem(), m = NSMenu(title: title); m.items = items; i.submenu = m; bar.addItem(i) }
         func item(_ title: String, _ action: Selector, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem { let i = NSMenuItem(title: title, action: action, keyEquivalent: key); i.keyEquivalentModifierMask = mods; return i }
         menu("PhotoMini", [item("About PhotoMini", #selector(about)), item("Check for updates", #selector(updates)), .separator(), item("Hide PhotoMini", #selector(NSApplication.hide), "h"), item("Hide Others", #selector(NSApplication.hideOtherApplications), "h", [.command, .option]), item("Show All", #selector(NSApplication.unhideAllApplications)), .separator(), item("Quit PhotoMini", #selector(NSApplication.terminate), "q")])
-        menu("File", [item("Open photo…", #selector(openPhoto), "o"), .separator(), item("Save project", #selector(save), "s"), item("Save project as…", #selector(saveAs), "s", [.command, .shift]), item("Export…", #selector(export), "e"), item("Edit many photos…", #selector(many)), .separator(), item("Close", #selector(NSWindow.performClose), "w")])
+        menu("File", [item("Open photo…", #selector(openPhoto), "o"), .separator(), item("Save project", #selector(save), "s"), item("Save project as…", #selector(saveAs), "s", [.command, .shift]), item("Export…", #selector(export), "e"), item("Edit many photos…", #selector(many)), item("Choose the best photos…", #selector(cull)), .separator(), item("Close", #selector(NSWindow.performClose), "w")])
         menu("Edit", [item("Undo", #selector(undo), "z"), item("Redo", #selector(redo), "z", [.command, .shift]), .separator(), item("Cut", #selector(NSText.cut), "x"), item("Copy", #selector(copy(_:)), "c"), item("Paste", #selector(paste), "v"), item("Select All", #selector(NSText.selectAll), "a")])
         menu("View", [item("Zoom in", #selector(zoomIn), "="), item("Zoom out", #selector(zoomOut), "-"), item("Fit photo", #selector(fit), "0"), .separator(), item("Enter Full Screen", #selector(NSWindow.toggleFullScreen), "f", [.command, .control])])
         let m = NSMenu(title: "Window"), i = NSMenuItem()
@@ -110,6 +110,7 @@ import SwiftUI
     @objc func saveAs() { Task { await studio.saveProject(fresh: true) } }
     @objc func export() { Task { await studio.export() } }
     @objc func many() { studio.pickMany() }
+    @objc func cull() { studio.pickCull() }
     @objc func undo() { studio.undo() }
     @objc func redo() { studio.redo() }
     // Text fields handle these first; anything else reaches the photo.

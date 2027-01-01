@@ -56,7 +56,12 @@ jobs:
           path: |
             mac/dist/PhotoMini-*
             mac/dist/latest-mac.yml
-      - run: mkdir -p shots && swift test --package-path mac
+      # A frozen test is stopped after ten minutes, and frozen.txt shows where it was waiting.
+      - timeout-minutes: 20
+        run: |
+          mkdir -p shots
+          (sleep 600; sudo sample swiftpm-testing 3 -file shots/frozen.txt; sudo chmod a+r shots/frozen.txt; pkill -9 -f swiftpm-testing) >/dev/null 2>&1 &
+          swift test --package-path mac
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots-mac, path: shots }

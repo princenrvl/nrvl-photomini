@@ -56,7 +56,7 @@
       <img src="../build/icon.svg" alt="" width="168" height="168">
       <h2>Point at it. It’s masked.</h2>
       <p>Drop a photo here, paste one, or open a file. It never leaves this computer.</p>
-      <div class="group"><button id="open2" class="main">Open a photo</button><button id="teach2">Teach me</button></div>
+      <div class="group"><button id="open2" class="main">Open a photo</button><button id="cull-open2">Choose the best of many</button><button id="teach2">Teach me</button></div>
       <p class="quiet">JPEG, PNG, WebP, AVIF, HEIC, TIFF, GIF, BMP, SVG and camera RAW, up to 8K</p>
     </div>
   </div>
@@ -209,6 +209,7 @@
   <button id="moving-open">Moving photo…<small>A short video with gentle depth</small></button>
   <button id="teach">Teach me<small>Short lessons on your own photo</small></button>
   <button id="many">Edit many photos…<small>Same look, size and format for all of them</small></button>
+  <button id="cull-open">Choose the best photos…<small>Finds the sharpest shot of each scene</small></button>
 </div></div>
 <div id="history" popover><p>Click a step to go back to it</p><div id="steps" class="seg stack"></div></div>
 <div id="lessons" popover><p>Learn by doing, about a minute each</p><div class="seg stack"></div></div>
@@ -217,6 +218,8 @@
   <progress id="moving-bar" value="0" max="1" hidden></progress><div class="group"><button id="save-moving" class="main">Save video</button><button id="close-moving">Close</button></div></dialog>
 <dialog id="sheet"><h2>Print sheet</h2><canvas id="sheet-view" role="img" aria-label="Preview of the print sheet"></canvas><p id="sheet-note"></p><div class="group"><label>Paper <select id="paper"></select></label><button id="save-sheet" class="main">Save sheet</button><button id="close-sheet">Close</button></div></dialog>
 <dialog id="batch"><h2 id="batch-title"></h2><progress id="batch-bar" value="0" max="1"></progress><p id="batch-note"></p><div class="group"><button id="batch-stop">Stop</button></div></dialog>
+<dialog id="cull"><h2 id="cull-title"></h2><progress id="cull-bar" value="0" max="1"></progress><p id="cull-note"></p><div id="cull-list"></div>
+  <div class="group"><span id="cull-count" role="status"></span><button id="cull-copy" class="main">Copy kept photos…</button><button id="cull-close"></button></div></dialog>
 <div id="devices" popover><p>Mask on</p><div class="seg stack" data-set="device">
   <button data-value="auto">Auto<small>Picks the fastest chip</small></button>
   <button data-value="gpu">GPU<small id="gpu-name"></small></button>
@@ -229,6 +232,7 @@
 <input type="file" id="picture" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw" hidden>
 <input type="file" id="style-file" accept=".photostyle" hidden>
 <input type="file" id="files" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw" multiple hidden>
+<input type="file" id="cull-files" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw" multiple hidden>
 <input type="file" id="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw,.photomini" hidden>
 </body>
 </html>

@@ -94,14 +94,26 @@ private func far(_ a: [UInt8], _ b: [Double]) -> Double { far(a.map(Double.init)
     let l = countLevels(px.enumerated().map { i, v in i % 4 == 3 ? 255 : UInt8(clamping: Int(v) * 2 - 100) }), g = golden["levels"] as! [String: Any]
     #expect(l.bins == g["bins"] as! [[Int]] && l.dark == g["dark"] as! Double && l.bright == g["bright"] as! Double)
 }
-@Test func makeItBest() {
-    func wall(_ a: Double) -> [UInt8] {
-        let c = cos(a * .pi / 180), s = sin(a * .pi / 180)
-        return (0..<480 * 360 * 4).map { i in
-            let p = i >> 2, x = Double(p % 480 - 240), y = Double(p / 480 - 180), u = (x * c + y * s + 800).truncatingRemainder(dividingBy: 100), v = (y * c - x * s + 720).truncatingRemainder(dividingBy: 120)
-            return i & 3 == 3 ? 255 : UInt8(round(half: 190 - 140 * clamp(min(u, 48 - u) + 0.5) * clamp(min(v, 72 - v) + 0.5)))
-        }
+private func wall(_ a: Double) -> [UInt8] {
+    let c = cos(a * .pi / 180), s = sin(a * .pi / 180)
+    return (0..<480 * 360 * 4).map { i in
+        let p = i >> 2, x = Double(p % 480 - 240), y = Double(p / 480 - 180), u = (x * c + y * s + 800).truncatingRemainder(dividingBy: 100), v = (y * c - x * s + 720).truncatingRemainder(dividingBy: 120)
+        return i & 3 == 3 ? 255 : UInt8(round(half: 190 - 140 * clamp(min(u, 48 - u) + 0.5) * clamp(min(v, 72 - v) + 0.5)))
     }
+}
+@Test func culling() {
+    let shots = [(0.0, 1.0), (0, 0.4), (0, 1.6), (2, 1), (37, 1)].map { a, k in look(wall(a).enumerated().map { i, v in i % 4 == 3 ? 255 : UInt8(min(255, Double(v) * k).rounded(.toNearestOrEven)) }, 480, 360) }
+    for (s, want) in zip(shots, golden["looks5"] as! [[Double]]) { #expect(far([s.sharp, s.high, s.full] + s.shape.enumerated().filter { $0.offset % 97 == 0 }.map(\.element) + s.tint, want) < 1e-6) }
+    #expect(far(shots.map { alike(shots[0], $0) }, numbers("alike")) < 1e-6)
+    #expect(group([0, 1, 4, 3, 2, 0].enumerated().map { i, k in var s = shots[k]; s.time = i == 5 ? 5000 : Double(i); return s }) == golden["groups"] as! [[Int]])
+    var red = shots[1]; red.tint = red.tint.enumerated().map { $1 + [0.2, -0.1, -0.1][$0 % 3] }
+    #expect(group([shots[0], red]) == golden["tinted"] as! [[Int]] && group([shots[0], red]).count == 2)
+    let made = [(3.0, 0.9, 0.0), (3.2, 0.9, 0.2), (3.1, 0.4, 0), (2, 0.9, 0), (3.5, 0.9, 0), (2.9, 0.9, 0)].enumerated().map { i, v in Shot(sharp: v.0, high: v.1, full: v.2, shut: i == 4) }
+    var soft = made[0]; soft.sharp = 0.1
+    for (list, want) in zip([made, Array(made[1...2]), [made[4]], [soft], [made[2]]], golden["picks"] as! [[String: Any]]) { let c = choose(list); #expect(c.keep == want["keep"] as! Int && c.notes == want["notes"] as! [String], "\(c)") }
+    #expect(look([9, 9, 9, 255], 1, 1).sharp.isFinite)
+}
+@Test func makeItBest() {
     for (a, want) in zip([-8.0, -3, 0, 5, 11], golden["straight"] as! [Double]) { let v = straighten(wall(a), 480, 360); #expect(abs(v - want) < 0.051 && abs(v + a) < 0.5, "\(a) gave \(v), not \(want)") }
     #expect(straighten(px, 1, 1) == 0)
     func changed(_ k: Double, _ plus: Double) -> [UInt8] { px.enumerated().map { i, v in i % 4 == 3 ? 255 : UInt8(min(255, plus + Double(v) * k).rounded(.toNearestOrEven)) } }

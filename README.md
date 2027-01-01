@@ -140,6 +140,7 @@ Every mask carries its own edits, and you can stack as many masks as you like. C
 
 - **Light and colour:** exposure, brightness, contrast, highlights, shadows, dehaze, saturation, vibrance, hue, warmth, tint, texture, sharpness, grain, blur, bokeh, and a film or solid of any colour. Double-click a slider to reset it, or reset them all at once.
 - **Make it best:** one click straightens a crooked photo and mends its light, haze and colour casts. Every fix has a switch. On a Mac it also turns sideways photos upright.
+- **Choose the best photos:** groups the shots of each scene, suggests the sharpest and best lit one, and copies what you keep to a folder. Your photos are never changed or deleted. On a Mac it also notices closed eyes.
 - **Light helpers:** Auto for a quick start, Pick white against colour casts, a graph that warns about lost detail, and Copy look to use one mask's look on another.
 - **Curves and colour mixer:** curves for all colours or red, green and blue alone. The mixer changes hue, saturation and lightness of eight colours.
 - **Filters:** 56 built in, grouped for portraits, landscapes, city and night, film, and black and white, with a strength slider. Add any 3D `.cube` LUT by button or by dropping it on the window.

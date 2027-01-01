@@ -4,6 +4,7 @@ import { writeFileSync, readFileSync } from 'node:fs';
 import * as K from '../../src/mask.mjs';
 import * as X from '../../src/pixels.mjs';
 import * as F from '../../src/fill.mjs';
+import * as C from '../../src/cull.mjs';
 import * as L from '../../src/looks.mjs';
 import { matchTable } from '../../src/match.mjs';
 import * as B from '../../src/best.mjs';
@@ -32,7 +33,11 @@ const spots = Array.from({ length: 40 }, (_, i) => [noise(i, 5), noise(i, 7), no
 const lutLooks = L.unpackLooks(JSON.parse(readFileSync(new URL('../../src/luts.json', import.meta.url))), new Uint8Array(readFileSync(new URL('../../src/luts.bin', import.meta.url))));
 const baked = m => { const t = L.bake({ ...L.NEUTRAL, ...m }); return r4(t.filter((_, i) => i % 997 < 3)); };
 const levels = [{ angle: 7.5, vertical: 20, horizontal: -30, turn: 1, flip: true }, { angle: -12, vertical: 0, horizontal: 0, turn: 0, flip: false }, { angle: 0, vertical: 60, horizontal: 10, turn: 3, flip: false }];
+const scene = (a, k = 1, plus = 0) => wall(a).map((v, i) => (i % 4 === 3 ? 255 : v * k + plus)), shots = [scene(0), scene(0, 0.4), scene(0, 1.6), scene(2), scene(37)].map(p => C.look(p, 480, 360));
+const tinted = shots.slice(0, 2).map((s, i) => ({ ...s, tint: s.tint.map((v, k) => v + i * [0.2, -0.1, -0.1][k % 3]) }));
+const made = [[3, 0.9, 0], [3.2, 0.9, 0.2], [3.1, 0.4, 0], [2, 0.9, 0], [3.5, 0.9, 0], [2.9, 0.9, 0]].map(([sharp, high, full], i) => ({ sharp, high, full, shut: i === 4 })), picks = [made, made.slice(1, 3), [made[4]], [{ ...made[0], sharp: 0.1 }], [made[2]]].map(C.choose);
 const golden = {
+  looks5: shots.map(s => [s.sharp, s.high, s.full, ...[...s.shape].filter((_, i) => i % 97 === 0), ...s.tint]), alike: shots.map(s => C.alike(shots[0], s)), groups: C.group([0, 1, 4, 3, 2, 0].map((k, i) => ({ ...shots[k], time: i === 5 ? 5000 : i }))), tinted: C.group(tinted), picks,
   clean: r4(clean), bounds: K.bounds(clean, n), big: r4(big), blur: r4(K.boxBlur(near, n, n, 5)), snap: r4(K.snapToEdges(alpha, grey, W0, H0, 3)), iou: K.iou(clean, logits),
   patch: [...K.pickColour(px, W0, H0, 20, 20, 24, false)], every: [...K.pickColour(px, W0, H0, 20, 20, 24, true)],
   backdrop: [K.isBackdrop(clean, n, near, sky, n), K.isBackdrop(clean.map(v => -v), n, near, sky, n)], ground: [K.isGround(clean, n, i => near[i]), K.isGround(clean.map((v, i) => (i > n * 40 ? 1 : -1)), n, i => near[i])],

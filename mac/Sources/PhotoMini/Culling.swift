@@ -59,7 +59,10 @@ extension Studio {
         stopBatch = false
         var found: [Candidate] = [], next = 0
         await withTaskGroup(of: (Int, Candidate?).self) { g in
-            let job: @Sendable (Int) async -> (Int, Candidate?) = { i in (i, autoreleasepool { try? candidate(i, files[i]) }) }
+            // Not on Swift's own threads: the face check waits for more of them, and a Mac with few cores would freeze.
+            let job: @Sendable (Int) async -> (Int, Candidate?) = { i in
+                await withCheckedContinuation { k in DispatchQueue.global(qos: .userInitiated).async { k.resume(returning: (i, autoreleasepool { try? candidate(i, files[i]) })) } }
+            }
             while next < min(4, files.count) { let i = next; g.addTask(priority: .userInitiated) { await job(i) }; next += 1 }
             for await (i, c) in g {
                 if let c { found.append(c) } else { cull.unread.append(files[i].lastPathComponent) }

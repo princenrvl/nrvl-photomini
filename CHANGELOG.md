@@ -11,7 +11,7 @@ Each section becomes the release notes that the app shows before it updates.
 - Copy look and Paste look: use the light, colours and filter of one mask on another.
 - A small graph shows dark, middle and bright, and warns when bright or dark areas have lost their detail.
 - Mac: the app is about 35 MB smaller, and opening a big photo needs less memory.
-- Mac: on Intel Macs, reading a photo and measuring distance now run on the processor, because the graphics driver could stop the app.
+- Mac: opening Curves no longer stops the app on some older graphics chips.
 - Mac: the first start after this update prepares the Neural Engine again, which takes a minute or two.
 
 ## 0.1.7

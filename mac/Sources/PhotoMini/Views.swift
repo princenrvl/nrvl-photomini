@@ -174,7 +174,7 @@ struct Stage: View {
 struct Edit: View {
     let s: Studio
     @State private var light = true
-    @State private var curves = false
+    @State private var curves = ProcessInfo.processInfo.environment["PHOTOMINI_CHECK"] != nil // the release check draws it too
     @State private var mixer = false
     @State private var filter = true
     @State private var second = false
@@ -283,22 +283,25 @@ private struct Combine: View {
     }
 }
 /// Click to add a point, drag to move it, double-click to remove it.
+// The graph and the curve are plain shapes. SwiftUI.Canvas stops the whole app on Macs with an old or virtual graphics chip.
 /// How much of the photo is dark, middle and bright.
 private struct Graph: View {
     let levels: LevelCount?, theme: Theme
-    var body: some View {
-        SwiftUI.Canvas { g, size in
-            guard let bins = levels?.bins else { return }
-            let top = Double(max(1, bins.flatMap { $0[1..<63] }.max()!)) // the outer steps may tower over the rest
-            for (b, c) in zip(bins, [Color(hex: "#e5484d"), Color(hex: "#30a46c"), Color(hex: "#3e7bfa"), theme.ink]) {
-                var p = Path()
-                p.move(to: CGPoint(x: 0, y: size.height))
-                for (i, v) in b.enumerated() { p.addLine(to: CGPoint(x: Double(i) / 63 * size.width, y: size.height - min(1, Double(v) / top) * (size.height - 3))) }
-                p.addLine(to: CGPoint(x: size.width, y: size.height))
-                g.fill(p, with: .color(c.opacity(0.5)))
-            }
+    private struct Hill: Shape {
+        let bins: [Int], top: Double
+        func path(in r: CGRect) -> Path {
+            var p = Path()
+            p.move(to: CGPoint(x: 0, y: r.height))
+            for (i, v) in bins.enumerated() { p.addLine(to: CGPoint(x: Double(i) / 63 * r.width, y: r.height - min(1, Double(v) / top) * (r.height - 3))) }
+            p.addLine(to: CGPoint(x: r.width, y: r.height))
+            return p
         }
-        .frame(height: 56).background(theme.ground).clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+    var body: some View {
+        let bins = levels?.bins ?? [], top = Double(max(1, bins.flatMap { $0[1..<63] }.max() ?? 1)) // the outer steps may tower over the rest
+        let colours = [Color(hex: "#e5484d"), Color(hex: "#30a46c"), Color(hex: "#3e7bfa"), theme.ink]
+        ZStack { ForEach(bins.indices, id: \.self) { i in Hill(bins: bins[i], top: top).fill(colours[i].opacity(0.5)) } }
+        .frame(maxWidth: .infinity).frame(height: 56).background(theme.ground).clipShape(RoundedRectangle(cornerRadius: 6))
         .accessibilityElement().accessibilityLabel("How much of the photo is dark, middle and bright")
     }
 }
@@ -308,13 +311,12 @@ private struct Curve: View {
     @State private var list: [Point] = []
     var body: some View {
         let w = 212.0, h = 150.0, t = s.theme, colour = ["red": Color(hex: "#ff5a4d"), "green": Color(hex: "#3fbf6a"), "blue": Color(hex: "#5b9dff")][s.channel] ?? t.ink
-        SwiftUI.Canvas { g, _ in
-            var grid = Path(), line = Path()
+        let grid = Path { grid in
             for k in [0.25, 0.5, 0.75] { grid.move(to: CGPoint(x: w * k, y: 0)); grid.addLine(to: CGPoint(x: w * k, y: h)); grid.move(to: CGPoint(x: 0, y: h * k)); grid.addLine(to: CGPoint(x: w, y: h * k)) }
-            line.addLines(curveTable(s.curve).enumerated().map { CGPoint(x: Double($0.offset) / 255 * w, y: h - $0.element * h) })
-            g.stroke(grid, with: .color(t.line)); g.stroke(line, with: .color(colour), lineWidth: 2)
-            for p in s.curve { g.fill(Path(ellipseIn: CGRect(x: p.x * w - 4.5, y: h - p.y * h - 4.5, width: 9, height: 9)), with: .color(colour)) }
         }
+        let line = Path { line in line.addLines(curveTable(s.curve).enumerated().map { CGPoint(x: Double($0.offset) / 255 * w, y: h - $0.element * h) }) }
+        let dots = Path { dots in for p in s.curve { dots.addEllipse(in: CGRect(x: p.x * w - 4.5, y: h - p.y * h - 4.5, width: 9, height: 9)) } }
+        ZStack { grid.stroke(t.line); line.stroke(colour, lineWidth: 2); dots.fill(colour) }
         .frame(width: w, height: h).background(t.ground).clipShape(RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(t.line)).contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0).onChanged { g in
             let q = Point(clamp(g.location.x / w), clamp(1 - g.location.y / h))

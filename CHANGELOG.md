@@ -2,6 +2,12 @@
 
 Each section becomes the release notes that the app shows before it updates.
 
+## 0.1.9
+
+- Make it best: one click straightens a crooked photo and mends dull light, haze and colour casts. Every fix has its own switch, and one undo takes all of it back.
+- Make it best leaves a photo alone when it is not sure what is wrong.
+- Mac: it also turns sideways and upside-down photos upright, with the models that are part of macOS.
+
 ## 0.1.8
 
 - Light and colour: new Exposure, Dehaze, Texture and Grain sliders.

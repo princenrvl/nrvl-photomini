@@ -63,6 +63,9 @@ select { width: 108px; }
 #edit button { background: var(--base); }
 #edit button:hover { background: var(--line); }
 #edit button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+#edit #best { background: var(--accent); margin-top: 8px; }
+#edit #best:hover { background: var(--accent); }
+#fixes label { display: block; margin-top: 6px; color: var(--muted); }
 #edit #masks button { text-align: left; }
 #edit #masks { margin-bottom: 6px; }
 .wide { flex: 1; width: 100%; }

@@ -71,6 +71,7 @@ struct Press { var shift = false, option = false, middle = false }
     var wipe: Double? // `wipe` is where the before and after line stands, from 0 to 1
     @ObservationIgnored var encoded: Picture?
     @ObservationIgnored var spaceDown = false
+    var best: Best?
     var picking = false // the next click tells what should be grey
     var copied: Tone?
     var levels: LevelCount?

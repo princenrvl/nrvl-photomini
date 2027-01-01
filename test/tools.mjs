@@ -139,6 +139,15 @@ run(async () => {
       await undoAll();
     }
   });
+  await step('make it best straightens and lights a crooked, dark photo, and every fix has a switch', async () => {
+    await open('crooked.png', 900, 600, `x.fillStyle = '#4a4a4c'; x.fillRect(0, 0, 900, 600); x.translate(450, 300); x.rotate(6 * Math.PI / 180); x.fillStyle = '#101012'; for (let i = -4; i < 5; i++) for (let j = -3; j < 4; j++) x.fillRect(i * 130 - 30, j * 150 - 45, 60, 90);`);
+    const angle = () => js(`+document.querySelector('[data-level=angle]').value`), names = () => js(`[...document.querySelectorAll('#fixes label')].map(l => l.textContent.trim())`), flick = i => js(`document.querySelectorAll('#fixes input')[${i}].dispatchEvent(new MouseEvent('click'))`);
+    await js(`document.querySelector('#masks button').click()`); await press('#best'); const found = await names(); assert.equal(found.length, 2, `${found}`); assert.match(found[0], /^Straightened [56]/); assert.ok(Math.abs(await angle() + 6) < 0.5 && await value('exposure') > 10);
+    await sleep(200); await shot('best');
+    await flick(0); assert.equal(await angle(), 0, 'switched off'); await flick(1); assert.equal(await value('exposure'), 0); await flick(0); assert.ok(await angle() < -5);
+    await press('#undo'); assert.equal(await angle(), 0, 'undone'); assert.equal((await names()).length, 0); assert.ok(await js(`document.querySelector('#undo').disabled`), 'one undo takes everything back');
+    await open('hazy.png', 900, 600, HAZY);
+  });
   await step('auto, picking white, copying a look and reset', async () => {
     assert.ok(await js(`document.querySelector('#reset-light').disabled`)); await press('#auto-light'); assert.ok(await value('contrast') > 0 && await value('dehaze') > 0); await press('#reset-light');
     assert.equal(await value('contrast'), 0); await pixels(); assert.ok(await same('was', 'last'), 'reset gives the photo back'); await press('#undo'); assert.ok(await value('contrast') > 0, 'reset can be undone'); await undoAll();

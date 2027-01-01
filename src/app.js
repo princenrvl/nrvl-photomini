@@ -1,4 +1,5 @@
 import { grade, lensBlur } from './grade.mjs';
+import { fixLight, straighten } from './best.mjs';
 import { GROUPS, HUES, LIGHT, LOOKS, NEUTRAL, adjust, autoTone, changesColour, changesDetail, curveTable, hasLook, narrow, neutralise, parseCube, sample as readTable, unpackLooks, widen } from './looks.mjs';
 import { bounds, centredCrop, cleanLogits, dragCrop, isBackdrop, isGround, outputSize, pickColour, resample, standouts, toAlpha } from './mask.mjs';
 import { matchTable } from './match.mjs';
@@ -1340,6 +1341,35 @@ function takeWhite(p) {
   if (Math.min(...rgb) > 0.985) return toast('That spot is pure white already. Pick something a little darker.');
   showLight(neutralise(doc.active ? adjust(rgb, doc.masks[0]) : rgb)); // a mask starts from what the whole photo looks like
 }
+// Make it best: finds what the photo needs, mends it in one step, and lets you switch every fix off.
+let best = null; // the document before, the one it made, and its fixes
+const mended = () => best.fixes.reduce((d, f) => (f.on ? { ...d, ...f.mend(d) } : d), best.from);
+function makeBest() {
+  const c = scaled(photo.small.canvas, 800), { width: w, height: h } = c.canvas, rgba = c.getImageData(0, 0, w, h).data, again = best?.made === doc, from = again ? best.from : doc;
+  // A photo that you turned or straightened yourself keeps what you chose.
+  const angle = isLevel(from.level) ? straighten(rgba, w, h) : 0, { light, haze, cast } = fixLight(rgba), sliders = set => d => ({ masks: d.masks.map((m, i) => (i ? m : { ...m, ...set })) });
+  const fixes = [
+    angle && { name: `Straightened ${Math.abs(angle)}°`, mend: d => ({ level: { ...d.level, angle } }) },
+    light && { name: 'Better light', mend: sliders(light) }, haze && { name: 'Less haze', mend: sliders(haze) }, cast && { name: 'Natural colours', mend: sliders(cast) },
+  ].filter(Boolean).map(f => ({ ...f, on: true }));
+  if (!fixes.length) return toast('This photo already looks good, so nothing changed.');
+  if (opt.result === 'overlay') opt.result = 'photo';
+  best = { from, fixes };
+  const made = mended();
+  if (again) doc = made; else commit(made);
+  best.made = doc;
+  refresh();
+}
+// The switches show only while the photo is as the button left it.
+function showFixes() {
+  $('#fixes').replaceChildren(...(best?.made === doc ? best.fixes : []).map(f => {
+    const label = document.createElement('label'), box = document.createElement('input');
+    box.type = 'checkbox'; box.checked = f.on;
+    box.onchange = () => { f.on = box.checked; best.made = doc = mended(); refresh(); [...$('#fixes').querySelectorAll('input')][best.fixes.indexOf(f)].focus(); };
+    label.append(box, ` ${f.name}`);
+    return label;
+  }));
+}
 // The small graph above the sliders. It waits for a pause, so dragging stays smooth.
 function levelsSoon() { clearTimeout(levelsTimer); levelsTimer = setTimeout(showLevels, 150); }
 function showLevels() {
@@ -1728,6 +1758,7 @@ function refresh() {
   if (!photo) return;
   measure();
   showMasks();
+  showFixes();
   showSize();
   for (const el of document.querySelectorAll('[data-back]')) if (el.type === 'checkbox') el.checked = doc.back[el.dataset.back]; else el.value = doc.back[el.dataset.back];
   for (const el of document.querySelectorAll('[data-level]')) el.value = doc.level[el.dataset.level];
@@ -2338,6 +2369,7 @@ on('#auto-light', 'click', () => {
   if (!auto) return toast('This mask is empty. Mark an area first.');
   showLight({ ...auto, exposure: 0 });
 });
+on('#best', 'click', () => { if (photo) makeBest(); });
 on('#pick-white', 'click', () => { if (!photo || opt.mode !== 'mask') return; pickWhite(!picking); if (picking) toast('Click something in the photo that should be grey or white.'); });
 on('#light', 'toggle', levelsSoon);
 on('#wipe', 'click', () => { wipe = wipe === null ? 0.5 : null; hover = null; $('#wipe').setAttribute('aria-pressed', wipe !== null); draw(); });

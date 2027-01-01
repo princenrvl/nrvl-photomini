@@ -155,6 +155,34 @@ let CHIP = Brain.Chip(rawValue: ProcessInfo.processInfo.environment["PHOTOMINI_C
         s.pickWhite(); s.setTool(.brush); #expect(!s.picking, "another tool stops the picking"); r.undoAll()
         s.countNow(); let before = s.levels; #expect(before?.bright == 0); r.set(\.exposure, 100); s.countNow(); #expect(s.levels != before && (s.levels?.bright ?? 0) > 0.005); r.undoAll()
     }
+    /// A dark wall with windows that stands crooked.
+    static let crooked: Draw = { c in
+        c.setFillColor(ink("#4a4a4c")); c.fill(CGRect(x: 0, y: 0, width: 900, height: 600)); c.translateBy(x: 450, y: 300); c.rotate(by: 6 * .pi / 180); c.setFillColor(ink("#101012"))
+        for x in -4...4 { for y in -3...3 { c.fill(CGRect(x: x * 130 - 30, y: y * 150 - 45, width: 60, height: 90)) } }
+    }
+    @Test func makesItBest() async throws {
+        try await r.draw(900, 600, Self.crooked); s.select(0)
+        await s.makeBest(); #expect(s.fixes.map(\.id) == ["straight", "light"], "\(s.fixes.map(\.name))"); #expect(abs(s.doc.level.angle + 6) < 0.5 && s.active.tone.exposure > 10); #expect(s.past.count == 1)
+        s.setFix("straight", false); #expect(s.doc.level.isFlat && s.active.tone.exposure > 10); s.setFix("light", false); #expect(s.active.tone.isPlainLight); s.setFix("straight", true); #expect(!s.doc.level.isFlat && s.past.count == 1)
+        await s.makeBest(); #expect(s.fixes.allSatisfy(\.on) && s.fixes.count == 2 && s.past.count == 1, "pressing again starts over")
+        s.undo(); #expect(s.doc.level.isFlat && s.active.tone.isPlainLight && s.fixes.isEmpty); s.redo(); #expect(s.fixes.count == 2); r.set(\.contrast, 5); #expect(s.fixes.isEmpty, "a change of your own ends the switches"); r.undoAll()
+        s.commit { $0.level.angle = 2 }; await s.makeBest(); #expect(s.doc.level.angle == 2, "keeps the angle you chose"); r.undoAll()
+        try await r.open(Data(contentsOf: FIXTURES.appending(path: "coffee.png")), "coffee.png"); await s.makeBest(); #expect(s.doc.level.isFlat, "a round cup proves nothing"); r.undoAll()
+    }
+    @Test func makesSidewaysPhotosUpright() async throws {
+        // A crop has to keep the same part of the picture through every turn.
+        try await r.draw(600, 900) { c in c.setFillColor(ink("#808080")); c.fill(CGRect(x: 0, y: 0, width: 600, height: 900)); c.setFillColor(ink("#e02020")); c.fill(CGRect(x: 120, y: 240, width: 100, height: 50)) }
+        for n in 1...3 {
+            s.commit { $0.crop = Area(120, 240, 100, 50) }
+            await s.makeBest(turns: { _ in n }); #expect(s.doc.level.turn == n && s.fixes.first?.id == "turn"); s.fixes.dropFirst().forEach { s.setFix($0.id, false) }
+            let f = try await r.file(); #expect(f.px.w == (n == 2 ? 100 : 50) && [0.1, 0.9].allSatisfy { near(f[$0, $0], [224, 32, 32], 8) }, "\(n): \(f.px.w) px, \(f[0.1, 0.1])"); r.undoAll()
+        }
+        // The real models, on photos in a folder that PHOTOMINI_TURNS names.
+        guard let folder = ProcessInfo.processInfo.environment["PHOTOMINI_TURNS"] else { return }
+        for f in try FileManager.default.contentsOfDirectory(at: URL(filePath: folder), includingPropertiesForKeys: nil).sorted(by: { $0.path < $1.path }) {
+            try await r.open(Data(contentsOf: f), f.lastPathComponent); await s.makeBest(); print("best:", f.lastPathComponent, s.fixes.map(\.name), "turn", s.doc.level.turn); r.undoAll()
+        }
+    }
     @Test func filtersCubesAndSecondPhotos() async throws {
         try await r.draw(900, 600, balls([(450, 300, 100)])); let was = try await r.file()
         #expect(s.looks.count >= 56); s.select(0)

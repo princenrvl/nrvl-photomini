@@ -189,6 +189,8 @@ struct Edit: View {
                         Button("Quick styles") { s.popup = .styles }.buttonStyle(Flat(wide: true, raised: true)).pop(s, .styles, .leading) { styles }
                         Text("Compare").padding(.horizontal, 10).padding(.vertical, 6).background(RoundedRectangle(cornerRadius: 6).fill(s.comparing ? s.theme.line : s.theme.ground)).gesture(DragGesture(minimumDistance: 0).onChanged { _ in s.compare(true) }.onEnded { _ in s.compare(false) }).help("Hold to see the original (\\)").accessibilityAddTraits(.isButton)
                     }
+                    Button("Make it best") { Task { await s.makeBest() } }.buttonStyle(Flat(on: true, wide: true)).disabled(!s.doing.isEmpty).help("Straightens the photo and mends its light and colours")
+                    ForEach(s.fixes) { f in Tick(f.name, f.on) { s.setFix(f.id, $0) } }
                     title("Edit")
                     ForEach(s.doc.masks.indices, id: \.self) { i in Button(s.maskName(i)) { s.select(i) }.buttonStyle(Flat(on: i == s.doc.active, wide: true, raised: true, left: true)).marked(i == 0 ? "whole photo" : nil) }
                     HStack(spacing: 8) {

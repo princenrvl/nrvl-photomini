@@ -1,6 +1,6 @@
 // The view tools, history, ideas, light, erasing, matching, bokeh, moving photos, print sheets and lessons.
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { AI, at, cdp, device, drag, drop, js, main, mouse, press, profile, refined, run, shot, sleep, step, undoAll, until } from './app.mjs';
 
@@ -139,6 +139,22 @@ run(async () => {
       await undoAll();
     }
   });
+  await step('chooses the best of many photos and copies only those', async () => {
+    const to = path.join(folder, 'kept-photos'); await mkdir(to, { recursive: true }); await writeFile(path.join(to, '2.png'), 'mine');
+    await main(`electron.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [${JSON.stringify(to)}] })`);
+    await js(`(async () => { const t = new DataTransfer(), make = async (name, paint) => { const c = new OffscreenCanvas(900, 600), x = c.getContext('2d'); paint(x); t.items.add(new File([await c.convertToBlob({ type: 'image/png' })], name, { type: 'image/png' })); };
+      const house = x => { x.fillStyle = '#9cc4ea'; x.fillRect(0, 0, 900, 600); x.fillStyle = '#a33'; x.fillRect(200, 200, 260, 300); x.fillStyle = '#fff'; for (let i = 0; i < 4; i++) x.fillRect(230 + i * 55, 240, 30, 60); x.fillStyle = '#263'; x.fillRect(560, 300, 150, 200); };
+      await make('1.png', x => { x.filter = 'blur(7px)'; house(x); }); await make('2.png', house); await make('10.png', x => { x.fillStyle = '#357'; x.fillRect(0, 0, 900, 600); x.fillStyle = '#fea'; for (let i = 0; i < 9; i++) x.fillRect(i * 100, i * 60, 50, 40); });
+      t.items.add(new File(['no'], 'bad.jpg', { type: 'image/jpeg' })); const f = document.querySelector('#cull-files'); f.files = t.files; f.dispatchEvent(new Event('change')); })()`);
+    await until('culled', `document.querySelectorAll('#cull-list button').length === 3`);
+    assert.deepEqual(await js(`[...document.querySelectorAll('#cull-list button')].map(b => [b.title, b.getAttribute('aria-pressed'), b.querySelector('small').textContent])`), [['1.png', 'false', 'Less sharp'], ['2.png', 'true', ''], ['10.png', 'true', '']]);
+    assert.match(await js(`document.querySelector('#cull-note').textContent`), /Could not read: bad.jpg/); await shot('cull');
+    assert.ok(await js(`document.querySelector('#cull').getBoundingClientRect().bottom <= innerHeight`));
+    await js(`document.querySelectorAll('#cull-list button')[2].click()`); assert.equal(await js(`document.querySelector('#cull-count').textContent`), 'Keeping 1 of 3');
+    await press('#cull-copy'); await until('copied', `/^1 of 1 photos copied/.test(document.querySelector('#toast').textContent)`);
+    assert.deepEqual((await readdir(to)).sort(), ['2 2.png', '2.png']); assert.equal(await readFile(path.join(to, '2.png'), 'utf8'), 'mine');
+  });
+
   await step('make it best straightens and lights a crooked, dark photo, and every fix has a switch', async () => {
     await open('crooked.png', 900, 600, `x.fillStyle = '#4a4a4c'; x.fillRect(0, 0, 900, 600); x.translate(450, 300); x.rotate(6 * Math.PI / 180); x.fillStyle = '#101012'; for (let i = -4; i < 5; i++) for (let j = -3; j < 4; j++) x.fillRect(i * 130 - 30, j * 150 - 45, 60, 90);`);
     const angle = () => js(`+document.querySelector('[data-level=angle]').value`), names = () => js(`[...document.querySelectorAll('#fixes label')].map(l => l.textContent.trim())`), flick = i => js(`document.querySelectorAll('#fixes input')[${i}].dispatchEvent(new MouseEvent('click'))`);

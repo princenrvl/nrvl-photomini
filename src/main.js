@@ -137,7 +137,7 @@ ipcMain.handle('save-project', async (_, bytes, name, fresh) => {
   return project;
 });
 ipcMain.handle('choose-folder', async () => {
-  const { canceled, filePaths } = await dialog.showOpenDialog(win, { message: 'Choose where the edited photos go', buttonLabel: 'Save here', properties: ['openDirectory', 'createDirectory'] });
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, { message: 'Choose where the photos go', buttonLabel: 'Save here', properties: ['openDirectory', 'createDirectory'] });
   folder = canceled ? null : filePaths[0];
   return folder;
 });

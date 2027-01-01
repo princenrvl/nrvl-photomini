@@ -90,7 +90,7 @@ struct Dialogs: Asker {
     private func run(_ p: NSSavePanel) async -> Bool { if let w = NSApp.mainWindow { await p.beginSheetModal(for: w) == .OK } else { p.runModal() == .OK } }
     func open(_ kind: Pick, many: Bool) async -> [URL] { let p = NSOpenPanel(); p.allowedContentTypes = kind.types; p.allowsMultipleSelection = many; return await run(p) ? p.urls : [] }
     func save(_ name: String, _ ext: String, in folder: URL) async -> URL? { let p = NSSavePanel(); p.directoryURL = folder; p.nameFieldStringValue = name; p.allowedContentTypes = [ext == "photomini" ? PROJECT : UTType(filenameExtension: ext) ?? .data]; return await run(p) ? p.url : nil }
-    func folder() async -> URL? { let p = NSOpenPanel(); p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true; p.message = "Choose where the edited photos go"; p.prompt = "Save here"; return await run(p) ? p.url : nil }
+    func folder() async -> URL? { let p = NSOpenPanel(); p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true; p.message = "Choose where the photos go"; p.prompt = "Save here"; return await run(p) ? p.url : nil }
     func discard() -> Bool {
         let a = NSAlert()
         a.alertStyle = .warning; a.messageText = "Leave this photo without saving?"; a.informativeText = "Changes since your last save or export will be lost."

@@ -19,7 +19,7 @@ struct Main: View {
         .font(face()).foregroundStyle(t.ink).tint(t.accent).background(t.ground)
         .environment(\.theme, t).environment(\.here, s.lesson?.step?.show)
         .environment(\.colorScheme, t.isLight ? .light : .dark).preferredColorScheme(t.isLight ? .light : .dark)
-        .sheet(item: $studio.panel) { p in Group { switch p { case .moving: Moving(s: s); case .sheet: Sheet(s: s); case .batch: Many(s: s) } }.font(face()).foregroundStyle(t.ink).environment(\.theme, t).background(t.panel).preferredColorScheme(t.isLight ? .light : .dark).interactiveDismissDisabled(p == .batch && !s.batch.over || s.progress != nil) }
+        .sheet(item: $studio.panel) { p in Group { switch p { case .moving: Moving(s: s); case .sheet: Sheet(s: s); case .batch: Many(s: s); case .cull: Culling(s: s) } }.font(face()).foregroundStyle(t.ink).environment(\.theme, t).background(t.panel).preferredColorScheme(t.isLight ? .light : .dark).interactiveDismissDisabled(p == .batch && !s.batch.over || s.progress != nil) }
     }
 }
 /// A small panel that opens from a button.
@@ -68,6 +68,7 @@ struct Header: View {
             Item("Moving photo…", "A short video with gentle depth") { s.popup = nil; Task { await s.openMoving() } }
             Item("Teach me", "Short lessons on your own photo") { s.popup = .lessons }
             Item("Edit many photos…", "Same look, size and format for all of them") { s.popup = nil; s.pickMany() }
+            Item("Choose the best photos…", "Finds the sharpest shot of each scene") { s.popup = nil; s.pickCull() }
         }
     }
 }
@@ -130,7 +131,7 @@ struct Stage: View {
             if let u = Assets.url("icon", "svg"), let i = NSImage(contentsOf: u) { Image(nsImage: i).resizable().frame(width: 168, height: 168).accessibilityHidden(true) }
             Text("Point at it. It’s masked.").font(face(34, 800, width: 122))
             Text("Drop a photo here, paste one, or open a file. It never leaves this computer.")
-            HStack(spacing: 8) { Button("Open a photo") { s.pickPhoto() }.buttonStyle(Flat(on: true, pad: 18)); Button("Teach me") { s.popup = .lessons }.buttonStyle(Flat(pad: 18)).pop(s, .lessons) { lessons } }
+            HStack(spacing: 8) { Button("Open a photo") { s.pickPhoto() }.buttonStyle(Flat(on: true, pad: 18)); Button("Choose the best of many") { s.pickCull() }.buttonStyle(Flat(pad: 18)); Button("Teach me") { s.popup = .lessons }.buttonStyle(Flat(pad: 18)).pop(s, .lessons) { lessons } }
             Text("JPEG, PNG, WebP, AVIF, HEIC, TIFF, GIF, BMP, SVG and camera RAW, up to 8K").foregroundStyle(s.theme.muted)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -509,5 +510,50 @@ private struct Many: View {
             Text(s.batch.note).foregroundStyle(s.theme.muted).fixedSize(horizontal: false, vertical: true)
             Button(s.batch.over ? "Close" : s.stopBatch ? "Stopping…" : "Stop") { if s.batch.over { s.panel = nil } else { s.stopBatch = true } }.buttonStyle(Flat(raised: true)).keyboardShortcut(.cancelAction)
         }.padding(18).frame(width: 400)
+    }
+}
+struct Culling: View {
+    let s: Studio
+    var body: some View {
+        let c = s.cull, all = c.all, many = c.groups.filter { $0.count > 1 }, alone = c.groups.filter { $0.count == 1 }.flatMap { $0 }
+        VStack(alignment: .leading, spacing: 10) {
+            if all.isEmpty && c.total > c.unread.count {
+                Text("Looking at \(c.total) photos").font(face(18, 750, width: 112))
+                ProgressView(value: Double(c.done), total: Double(max(1, c.total)))
+                Button(s.stopBatch ? "Stopping…" : "Stop") { s.stopBatch = true }.buttonStyle(Flat(raised: true)).keyboardShortcut(.cancelAction)
+            } else {
+                Text("Choose the best photos").font(face(18, 750, width: 112))
+                Text("Click a photo to keep it or leave it out. Your photos stay where they are; the kept ones are copied.").foregroundStyle(s.theme.muted)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        ForEach(many, id: \.first!.id) { g in row("\(g.count) shots of one scene", g) }
+                        if !alone.isEmpty { row(many.isEmpty ? "No photos of the same scene" : "On their own", alone) }
+                    }.padding(.trailing, 8)
+                }.frame(height: 430)
+                if !c.unread.isEmpty { Text("Could not read: \(c.unread.prefix(6).joined(separator: ", "))\(c.unread.count > 6 ? " and \(c.unread.count - 6) more" : "").").foregroundStyle(s.theme.muted) }
+                HStack {
+                    Text("Keeping \(all.filter(\.keep).count) of \(all.count)").monospacedDigit()
+                    Spacer()
+                    Button(s.doing.isEmpty ? "Copy kept photos…" : s.doing) { Task { await s.copyKept() } }.buttonStyle(Flat(on: true)).disabled(!all.contains(where: \.keep) || !s.doing.isEmpty)
+                    Button("Close") { s.panel = nil }.buttonStyle(Flat(raised: true)).keyboardShortcut(.cancelAction)
+                }
+            }
+        }.padding(18).frame(width: 800)
+    }
+    private func row(_ title: String, _ list: [Candidate]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(face(13, 700))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 4), alignment: .leading, spacing: 10) {
+                ForEach(list) { p in
+                    Button { s.setKept(p.id, !p.keep) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Image(decorative: p.thumb, scale: 1).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: .infinity).frame(height: 120).background(s.theme.ground).opacity(p.keep ? 1 : 0.7)
+                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.keep ? s.theme.accent : .clear, lineWidth: 3)).clipShape(RoundedRectangle(cornerRadius: 4))
+                            HStack(spacing: 4) { Image(systemName: p.keep ? "checkmark.circle.fill" : "circle").foregroundStyle(p.keep ? s.theme.accent : s.theme.muted); Text(p.keep ? "Keep" : "Leave out"); Spacer(minLength: 2); Text(p.note).foregroundStyle(s.theme.muted) }.font(face(12))
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).help(p.url.lastPathComponent).accessibilityLabel("\(p.url.lastPathComponent) \(p.note)").accessibilityAddTraits(p.keep ? .isSelected : [])
+                }
+            }
+        }
     }
 }

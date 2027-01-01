@@ -169,6 +169,27 @@ let CHIP = Brain.Chip(rawValue: ProcessInfo.processInfo.environment["PHOTOMINI_C
         s.commit { $0.level.angle = 2 }; await s.makeBest(); #expect(s.doc.level.angle == 2, "keeps the angle you chose"); r.undoAll()
         try await r.open(Data(contentsOf: FIXTURES.appending(path: "coffee.png")), "coffee.png"); await s.makeBest(); #expect(s.doc.level.isFlat, "a round cup proves nothing"); r.undoAll()
     }
+    @Test func choosesTheBestOfManyPhotos() async throws {
+        let from = r.out.appending(path: "roll"), to = r.out.appending(path: "kept-photos"); for f in [from, to] { try FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
+        func write(_ name: String, _ paint: Draw) throws -> URL { let u = from.appending(path: name); try drawn(900, 600, paint).write(to: u); return u }
+        let sharp = balls([(300, 250, 90), (600, 330, 60)]), soft = drawn(60, 40) { c in c.scaleBy(x: 1 / 15, y: 1 / 15); sharp(c) }, blurry = NSBitmapImageRep(data: soft)!.cgImage!
+        let files = try [write("1.png") { c in c.translateBy(x: 0, y: 600); c.scaleBy(x: 1, y: -1); c.interpolationQuality = .high; c.draw(blurry, in: CGRect(x: 0, y: 0, width: 900, height: 600)) }, write("2.png", sharp), write("10.png") { c in c.setFillColor(ink("#335577")); c.fill(CGRect(x: 0, y: 0, width: 900, height: 600)); c.setFillColor(ink("#ffe0a0")); for i in 0..<9 { c.fill(CGRect(x: i * 100, y: i * 60, width: 50, height: 40)) } }]
+        let bad = from.appending(path: "bad.jpg"); try Data("no".utf8).write(to: bad)
+        try Data("mine".utf8).write(to: to.appending(path: "2.png"))
+        await s.cullPhotos(files + [bad])
+        #expect(s.panel == .cull && s.cull.groups.map { $0.map(\.url.lastPathComponent) } == [["1.png", "2.png"], ["10.png"]], "\(s.cull.groups.map { $0.map(\.url.lastPathComponent) })")
+        #expect(s.cull.all.map(\.keep) == [false, true, true] && s.cull.all[0].note == "Less sharp" && s.cull.unread == ["bad.jpg"], "\(s.cull.all.map(\.note))")
+        s.setKept(s.cull.all[2].id, false)
+        s.ask = Answers(folderURL: to); await s.copyKept(); s.ask = Answers(folderURL: r.out)
+        // A taken name gets a number, and the photos that were there stay as they were.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: to.path).sorted() == ["2 2.png", "2.png"] && Data(contentsOf: to.appending(path: "2.png")) == Data("mine".utf8) && Data(contentsOf: to.appending(path: "2 2.png")) == Data(contentsOf: files[1]))
+        #expect(s.panel == nil && s.toast?.text == "1 of 1 photos copied." && FileManager.default.fileExists(atPath: files[0].path))
+        // Your own photos in a folder that PHOTOMINI_CULL names.
+        guard let own = ProcessInfo.processInfo.environment["PHOTOMINI_CULL"] else { return }
+        let t = Date(); await s.cullPhotos(try FileManager.default.contentsOfDirectory(at: URL(filePath: own), includingPropertiesForKeys: nil)); print("cull seconds", Date().timeIntervalSince(t))
+        for g in s.cull.groups { print("cull", g.map { "\($0.url.lastPathComponent) \($0.keep ? "KEEP" : "") \($0.note)" }) }
+        s.panel = nil
+    }
     @Test func makesSidewaysPhotosUpright() async throws {
         // A crop has to keep the same part of the picture through every turn.
         try await r.draw(600, 900) { c in c.setFillColor(ink("#808080")); c.fill(CGRect(x: 0, y: 0, width: 600, height: 900)); c.setFillColor(ink("#e02020")); c.fill(CGRect(x: 120, y: 240, width: 100, height: 50)) }

@@ -182,7 +182,7 @@ private func scaled(_ op: Op, _ x: Double, _ y: Double, _ long: Double) -> Op { 
 // ---------- History: says in a few words what changed between two steps ----------
 func describe(_ from: Doc, _ to: Doc) -> String {
     if !same(from.heals, to.heals) { return to.heals.last?.object == true ? "Erased an object" : "Healed a spot" }
-    if from.level != to.level { return "Straighten and turn" }
+    if from.level != to.level { return same(from.masks, to.masks) ? "Straighten and turn" : "Make it best" }
     if from.crop != to.crop && from.size == to.size { return to.crop != nil ? "Crop" : "Reset crop" }
     if from.longest != to.longest || from.size != to.size { return "Size" }
     if from.back != to.back { return "Background" }

@@ -94,6 +94,24 @@ private func far(_ a: [UInt8], _ b: [Double]) -> Double { far(a.map(Double.init)
     let l = countLevels(px.enumerated().map { i, v in i % 4 == 3 ? 255 : UInt8(clamping: Int(v) * 2 - 100) }), g = golden["levels"] as! [String: Any]
     #expect(l.bins == g["bins"] as! [[Int]] && l.dark == g["dark"] as! Double && l.bright == g["bright"] as! Double)
 }
+@Test func makeItBest() {
+    func wall(_ a: Double) -> [UInt8] {
+        let c = cos(a * .pi / 180), s = sin(a * .pi / 180)
+        return (0..<480 * 360 * 4).map { i in
+            let p = i >> 2, x = Double(p % 480 - 240), y = Double(p / 480 - 180), u = (x * c + y * s + 800).truncatingRemainder(dividingBy: 100), v = (y * c - x * s + 720).truncatingRemainder(dividingBy: 120)
+            return i & 3 == 3 ? 255 : UInt8(round(half: 190 - 140 * clamp(min(u, 48 - u) + 0.5) * clamp(min(v, 72 - v) + 0.5)))
+        }
+    }
+    for (a, want) in zip([-8.0, -3, 0, 5, 11], golden["straight"] as! [Double]) { let v = straighten(wall(a), 480, 360); #expect(abs(v - want) < 0.051 && abs(v + a) < 0.5, "\(a) gave \(v), not \(want)") }
+    #expect(straighten(px, 1, 1) == 0)
+    func changed(_ k: Double, _ plus: Double) -> [UInt8] { px.enumerated().map { i, v in i % 4 == 3 ? 255 : UInt8(min(255, plus + Double(v) * k).rounded(.toNearestOrEven)) } }
+    let orange = px.enumerated().map { i, v in i % 4 == 3 ? 255 : UInt8(min(255, Double(v) * [1, 0.7, 0.45][i % 4]).rounded(.toNearestOrEven)) }
+    let keys: [(WritableKeyPath<Tone, Double>, String)] = [(\.brightness, "brightness"), (\.contrast, "contrast"), (\.highlights, "highlights"), (\.shadows, "shadows"), (\.vibrance, "vibrance"), (\.exposure, "exposure"), (\.dehaze, "dehaze"), (\.warmth, "warmth"), (\.tint, "tint")]
+    for (p, want) in zip([px, changed(0.3, 0), changed(0.3, 170), orange], golden["best"] as! [[String: Any]]) {
+        let f = fixLight(p)
+        for (name, set) in ["light": f.light, "haze": f.haze, "cast": f.cast] { #expect(Dictionary(uniqueKeysWithValues: set.map { s in (keys.first { $0.0 == s.key }!.1, s.value) }) == want[name] as? [String: Double] ?? [:], "\(name)") }
+    }
+}
 @Test func cubes() throws {
     let look = try parseCube("TITLE \"x\"\nLUT_3D_SIZE 2\n" + (0..<8).map { "\($0 & 1) \($0 >> 1 & 1) \($0 >> 2)" }.joined(separator: "\n"), name: "Plain")
     let c = sample(look.table, 2, RGB(0.2, 0.5, 0.9))

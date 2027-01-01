@@ -169,7 +169,7 @@ const WORDS = {
 const DRAWN = { stroke: 'Brush', path: 'Lasso', shape: 'Shape', text: 'Text', linear: 'Linear mask', radial: 'Radial mask', ray: 'Ray', lamp: 'Light', patch: 'Hair and soft edges', invert: 'Invert', group: 'Combined masks' };
 export function describe(from, to) {
   if (from.heals !== to.heals) return to.heals.at(-1)?.object ? 'Erased an object' : 'Healed a spot';
-  if (from.level !== to.level) return 'Straighten and turn';
+  if (from.level !== to.level) return from.masks !== to.masks ? 'Make it best' : 'Straighten and turn';
   if (from.crop !== to.crop) return to.crop ? 'Crop' : 'Reset crop';
   if (from.longest !== to.longest || from.size !== to.size) return 'Size';
   if (from.back !== to.back) return 'Background';

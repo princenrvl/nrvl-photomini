@@ -14,6 +14,9 @@ let QUICK = [
 struct Idea: Identifiable { let id: String, name: String; var picture: CGImage? = nil, op: Op? = nil, waiting = true }
 private let IDEAS = [("subject", "Main subject"), ("subjects", "All subjects"), ("background", "Background"), ("sky", "Sky"), ("person", "Person"), ("face", "Face"), ("hair", "Hair"), ("skin", "Skin"), ("clothes", "Clothes"), ("light 0 0.33", "Shadows"), ("light 0.67 1", "Highlights"), ("depth 0.67 1", "Near"), ("depth 0 0.33", "Far")]
 
+/// A crop after one quarter turn to the right of a picture that was `h` high.
+func quarter(_ c: Area, _ h: Double) -> Area { Area(h - c.y - c.h, c.x, c.h, c.w) }
+
 extension Studio {
     // ---------- Quick styles ----------
     private func theSubject(_ name: String = "subject") async throws -> Op { guard let s = try await findNamed(name, photo!) else { throw Trouble("no clear subject was found. Mask it yourself first, then use the sliders") }; return s }
@@ -213,7 +216,7 @@ extension Studio {
     /// Turning and flipping act on what is on screen, so the crop moves along with the picture.
     func turn(_ n: Int) {
         let (w, h) = frame
-        commit { d in d.level.turn = (d.level.turn + n) % 4; d.crop = d.crop.map { n == 1 ? Area(h - $0.y - $0.h, $0.x, $0.h, $0.w) : Area($0.y, w - $0.x - $0.w, $0.h, $0.w) }; d.size = nil }
+        commit { d in d.level.turn = (d.level.turn + n) % 4; d.crop = d.crop.map { n == 1 ? quarter($0, h) : Area($0.y, w - $0.x - $0.w, $0.h, $0.w) }; d.size = nil }
     }
     func flip() { let w = frame.w; commit { d in d.level.flip.toggle(); d.level.angle = -d.level.angle; d.level.turn = (4 - d.level.turn) % 4; d.crop = d.crop.map { Area(w - $0.x - $0.w, $0.y, $0.w, $0.h) } } }
     func setSide(_ v: Int, wide: Bool) { let c = cropRect; if v >= 1 { commit { $0.size = nil; $0.longest = min(MOST, max(1, round(half: Double(v) * max(c.w, c.h) / (wide ? c.w : c.h)))) } } }

@@ -6,6 +6,7 @@ import * as X from '../../src/pixels.mjs';
 import * as F from '../../src/fill.mjs';
 import * as L from '../../src/looks.mjs';
 import { matchTable } from '../../src/match.mjs';
+import * as B from '../../src/best.mjs';
 import * as W from '../../src/warp.mjs';
 import * as Z from '../../src/sizes.mjs';
 const W0 = 96, H0 = 72, n = 64;
@@ -13,6 +14,8 @@ const r4 = a => Array.from(a, v => Math.round(v * 1e5) / 1e5);
 const noise = (i, k = 1) => { const v = Math.sin(i * 12.9898 * k) * 43758.5453; return v - Math.floor(v); };
 // The same pictures are drawn in the Swift test.
 const photo = () => Uint8ClampedArray.from({ length: W0 * H0 * 4 }, (_, i) => { const p = i >> 2, x = p % W0, y = (p / W0) | 0, c = i & 3; return c === 3 ? 255 : Math.floor(40 + x * 1.5 + (c * 30) + ((x >> 3) + (y >> 3)) % 2 * 40 + noise(p, c + 1) * 12); });
+// A wall with windows, turned by `a` degrees.
+const wall = a => Uint8ClampedArray.from({ length: 480 * 360 * 4 }, (_, i) => { const p = i >> 2, x = p % 480 - 240, y = Math.floor(p / 480) - 180, t = a * Math.PI / 180, u = (x * Math.cos(t) + y * Math.sin(t) + 800) % 100, v = (y * Math.cos(t) - x * Math.sin(t) + 720) % 120, soft = d => Math.min(1, Math.max(0, d + 0.5)); return (i & 3) === 3 ? 255 : Math.round(190 - 140 * soft(Math.min(u, 48 - u)) * soft(Math.min(v, 72 - v))); });
 const logits = Float32Array.from({ length: n * n }, (_, i) => { const x = i % n, y = (i / n) | 0; return (14 - Math.hypot(x - 30, y - 34)) * 0.4 + (noise(i) > 0.985 ? 9 : 0) - (noise(i, 3) > 0.985 ? 9 : 0); });
 const near = Float32Array.from({ length: n * n }, (_, i) => { const x = i % n, y = (i / n) | 0; return Math.min(1, y / n * 0.6 + (Math.hypot(x - 30, y - 34) < 12 ? 0.35 : 0) + (Math.hypot(x - 52, y - 12) < 5 ? 0.4 : 0)); });
 const sky = Float32Array.from({ length: n * n }, (_, i) => (i < n * 14 ? 1 : 0));
@@ -41,6 +44,7 @@ const golden = {
   looks: Object.fromEntries([...L.LOOKS, lutLooks[0], lutLooks.at(-1)].map(l => [l.id, baked({ look: l, lookAmount: 80, brightness: 10 })])),
   white: [[0.8, 0.7, 0.5], [0.4, 0.5, 0.6], [0.9, 0.2, 0.2]].map(c => { const g = L.neutralise(c); return [g.warmth, g.tint]; }),
   auto: [L.autoTone(px), L.autoTone(px.map((v, i) => (i % 4 === 3 ? 255 : v * 0.3)), i => (i % W0) / W0)],
+  straight: [-8, -3, 0, 5, 11].map(a => B.straighten(wall(a), 480, 360)), best: [px, px.map((v, i) => (i % 4 === 3 ? 255 : v * 0.3)), px.map((v, i) => (i % 4 === 3 ? 255 : 170 + v * 0.3)), px.map((v, i) => (i % 4 === 3 ? 255 : v * [1, 0.7, 0.45][i % 4]))].map(B.fixLight),
   haze: (h => ({ map: r4(h.map), air: r4(h.air) }))(X.hazeOf(px, W0, H0)), levels: X.countLevels(px.map((v, i) => (i % 4 === 3 ? 255 : v * 2 - 100))),
   curve: r4(L.curveTable([[0, 0.1], [0.3, 0.5], [0.6, 0.4], [1, 0.95]])), match: r4(matchTable(px, other, 9).table),
   matrix: levels.map(g => W.matrixOf(g, 1200, 800)),

@@ -64,24 +64,35 @@
     <div class="group"><button popovertarget="styles" class="wide">Quick styles</button><button id="compare" title="Hold to see the original (\)">Compare</button></div>
     <h2>Edit</h2>
     <div id="masks" class="seg stack"></div>
+    <div class="group"><button id="copy-look" class="wide" title="Copies the light, colours and filter of the selected mask">Copy look</button><button id="paste-look" class="wide" disabled>Paste look</button></div>
     <div class="group"><button id="new-mask" class="wide">New mask</button><button id="remove-mask">Remove</button></div>
     <div class="group" id="mask-tools"><button id="combine-button" class="wide" popovertarget="combine">Combine</button><button id="behind" class="wide" title="Hides this mask where the main subject is">Behind subject</button></div>
-    <details open><summary>Light and colour</summary><div class="sliders">
+    <details open id="light"><summary>Light and colour</summary>
+      <canvas id="levels" width="424" height="112" role="img" aria-label="How much of the photo is dark, middle and bright"></canvas>
+      <p id="lost" class="quiet" hidden></p>
+      <div class="group"><button id="auto-light" class="wide" title="Sets light and colour to a good starting point">Auto</button><button id="pick-white" class="wide" aria-pressed="false" title="Click something grey or white to take a colour cast away">Pick white</button></div>
+      <div class="sliders">
+      <label title="Brightens or darkens everything, like a camera">Exposure<input type="range" data-adjust="exposure" min="-100" max="100" value="0"></label>
       <label>Brightness<input type="range" data-adjust="brightness" min="-100" max="100" value="0"></label>
       <label>Contrast<input type="range" data-adjust="contrast" min="-100" max="100" value="0"></label>
       <label>Highlights<input type="range" data-adjust="highlights" min="-100" max="100" value="0"></label>
       <label>Shadows<input type="range" data-adjust="shadows" min="-100" max="100" value="0"></label>
+      <label title="Cuts haze. Drag left to add some">Dehaze<input type="range" data-adjust="dehaze" min="-100" max="100" value="0"></label>
       <label>Saturation<input type="range" data-adjust="saturation" min="-100" max="100" value="0"></label>
       <label>Vibrance<input type="range" data-adjust="vibrance" min="-100" max="100" value="0"></label>
       <label>Hue<input type="range" data-adjust="hue" min="-180" max="180" value="0"></label>
       <label>Warmth<input type="range" data-adjust="warmth" min="-100" max="100" value="0"></label>
       <label>Tint<input type="range" data-adjust="tint" min="-100" max="100" value="0"></label>
+      <label title="Fine detail such as skin, cloth and leaves">Texture<input type="range" data-adjust="texture" min="-100" max="100" value="0"></label>
       <label>Sharpness<input type="range" data-adjust="sharpness" min="-100" max="100" value="0"></label>
+      <label>Grain<input type="range" data-adjust="grain" min="0" max="100" value="0"></label>
       <label>Blur<input type="range" data-adjust="blur" min="0" max="100" value="0"></label>
       <label title="Lens blur that turns bright spots into soft discs">Bokeh<input type="range" data-adjust="bokeh" min="0" max="100" value="0"></label>
       <label><span>Colour film <input type="color" data-adjust="washColour" value="#c2203a" aria-label="Film colour"></span><input type="range" data-adjust="wash" min="0" max="100" value="0" aria-label="Colour film strength"></label>
       <label><span>Solid colour <input type="color" data-adjust="solidColour" value="#f4f4f2" aria-label="Solid colour"></span><input type="range" data-adjust="solid" min="0" max="100" value="0" aria-label="Solid colour strength"></label>
-    </div></details>
+    </div>
+      <button id="reset-light" class="wide">Reset light and colour</button>
+    </details>
     <details><summary>Curves</summary>
       <div class="seg" data-set="channel"><button data-value="all">All</button><button data-value="red">Red</button><button data-value="green">Green</button><button data-value="blue">Blue</button></div>
       <canvas id="curve" width="424" height="300" tabindex="0" role="img" aria-label="Curve. Click to add a point, drag to move it, double-click to remove it."></canvas>

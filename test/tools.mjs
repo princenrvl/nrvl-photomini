@@ -124,4 +124,31 @@ run(async () => {
       await press('[data-mode=crop]'); await set('#ready', 'print-35x45'); await sleep(200); for (const [button, id] of [['#print-sheet', 'sheet'], ['#moving-open', 'moving']]) { await press(button); await until(id, `document.querySelector('#${id}').open`, 30_000); await sleep(100); const r = await js(`(d => { const r = d.getBoundingClientRect(); return [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom, d.clientHeight - d.scrollHeight + 1]; })(document.querySelector('#${id}'))`); assert.ok(r.every(v => v >= 0), `${id} at ${w} px ${r}`); if (w === 820) await shot(`n-small-${id}`); await js(`document.querySelector('#${id}').close()`); } await press('[data-mode=mask]'); await undoAll();
     }
   });
+  // A pale scene that gets hazier towards the top, with fine stripes, dark posts and a warm cast.
+  const HAZY = `for (let i = 0; i < 900; i += 3) { x.fillStyle = i % 2 ? '#7a5c30' : '#8a6c40'; x.fillRect(i, 0, 3, 600); } for (let i = 0; i < 9; i++) { x.fillStyle = '#1c1408'; x.fillRect(40 + i * 100, 100, 20, 500); } const g = x.createLinearGradient(0, 0, 0, 600); g.addColorStop(0, 'rgba(226, 214, 186, .85)'); g.addColorStop(1, 'rgba(226, 214, 186, .1)'); x.fillStyle = g; x.fillRect(0, 0, 900, 600); x.fillStyle = '#c8b48c'; x.fillRect(420, 260, 60, 60);`;
+  const slider = (k, v) => set(`[data-adjust=${k}]`, v), value = k => js(`+document.querySelector('[data-adjust=${k}]').value`), software = on => js(`import('./grade.mjs').then(m => m.useSoftware(${on}))`);
+  // How much neighbouring pixels differ in a box, and how light it is.
+  const detail = (x0, y0, x1, y1) => js(`(({ data, width: w, height: h }) => { let d = 0, l = 0, n = 0; for (let y = Math.floor(${y0} * h); y < ${y1} * h; y++) for (let x = Math.floor(${x0} * w); x < ${x1} * w; x++) { const i = (y * w + x) * 4; d += Math.abs(data[i] - data[i + 4]); l += data[i + 1]; n++; } return [d / n, l / n]; })(last)`);
+  await step('exposure, dehaze, texture and grain work, with and without a graphics chip', async () => {
+    await open('hazy.png', 900, 600, HAZY); await pixels('was'); await pixels(); const [fine, light] = await detail(0.07, 0.2, 0.14, 0.4);
+    for (const [k, v, check] of [['exposure', 40, (d, l) => l > light + 15], ['dehaze', 80, (d, l) => d > fine * 1.4 && l < light - 10], ['dehaze', -60, (d, l) => l > light + 5], ['texture', 100, d => d > fine * 1.5], ['texture', -100, d => d < fine * 0.5], ['grain', 100, d => d > fine + 2]]) {
+      await slider(k, v); await pixels(); const [d, l] = await detail(0.07, 0.2, 0.14, 0.4); assert.ok(check(d, l), `${k} ${v}: ${fine} ${light} to ${d} ${l}`);
+      await shot(`light-${k}${v}`);
+      await js(`window.fast = last`); await software(true); await slider(k, v - Math.sign(v)); await slider(k, v); await pixels(); await software(false);
+      const off = await js(`(() => { let sum = 0; fast.data.forEach((v, i) => { sum += Math.abs(v - last.data[i]); }); return sum / fast.data.length; })()`); assert.ok(off < 1, `${k} differs by ${off} without a graphics chip`);
+      await undoAll();
+    }
+  });
+  await step('auto, picking white, copying a look and reset', async () => {
+    assert.ok(await js(`document.querySelector('#reset-light').disabled`)); await press('#auto-light'); assert.ok(await value('contrast') > 0 && await value('dehaze') > 0); await press('#reset-light');
+    assert.equal(await value('contrast'), 0); await pixels(); assert.ok(await same('was', 'last'), 'reset gives the photo back'); await press('#undo'); assert.ok(await value('contrast') > 0, 'reset can be undone'); await undoAll();
+    const q = await place(900, 600); await press('[data-tool=smart]'); await press('#pick-white'); await click(...q(450, 290)); await pixels(); const c = await colour(0.5, 290 / 600); assert.ok(Math.max(...c.slice(0, 3)) - Math.min(...c.slice(0, 3)) <= 6, `grey now: ${c}`);
+    assert.equal(await js(`document.querySelector('#masks').children.length`), 2, 'picking masks nothing'); assert.equal(await js(`document.querySelector('#pick-white').getAttribute('aria-pressed')`), 'false');
+    await slider('texture', 30); const warmth = await value('warmth'); await press('#copy-look'); await press('[data-tool=shape]'); await press('#new-mask'); await drag(q(100, 100), q(400, 400)); await press('#paste-look'); assert.deepEqual([await value('texture'), await value('warmth')], [30, warmth]);
+    await undoAll(); await press('#pick-white'); await press('[data-tool=brush]'); assert.equal(await js(`document.querySelector('#pick-white').getAttribute('aria-pressed')`), 'false', 'another tool stops the picking');
+  });
+  await step('the graph follows the light and warns about lost detail', async () => {
+    const drawn = () => js(`(c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.join())(document.querySelector('#levels'))`); await sleep(400); const was = await drawn(); assert.ok(await js(`document.querySelector('#lost').hidden`));
+    await js(`document.querySelector('.here')?.classList.remove('here')`); await slider('exposure', 100); await sleep(400); assert.notEqual(await drawn(), was); assert.match(await text('#lost'), /bright/); await shot('light-graph'); await undoAll();
+  });
 });

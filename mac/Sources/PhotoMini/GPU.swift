@@ -42,7 +42,7 @@ enum Blend: CaseIterable { case over, cutOut, keep, within, invert, plus, replac
 
 struct Uniforms {
     var size = SIMD2<Float>(), o = SIMD2<Float>(), ux = SIMD2<Float>(1, 0), uy = SIMD2<Float>(0, 1)
-    var uv = SIMD4<Float>(0, 0, 1, 1), colour = SIMD4<Float>(repeating: 1), a = SIMD4<Float>(), b = SIMD4<Float>()
+    var uv = SIMD4<Float>(0, 0, 1, 1), colour = SIMD4<Float>(repeating: 1), a = SIMD4<Float>(), b = SIMD4<Float>(), c = SIMD4<Float>(), d = SIMD4<Float>()
 }
 
 @MainActor final class GPU {
@@ -78,13 +78,13 @@ struct Uniforms {
     }
     fileprivate func recycle(_ t: MTLTexture) {
         pool.append(t)
-        while pool.count > 24 || pool.reduce(0, { $0 + $1.width * $1.height }) > 160_000_000 { pool.removeFirst() }
+        while pool.count > 24 || pool.reduce(0, { $0 + $1.width * $1.height }) > 60_000_000 { pool.removeFirst() }
     }
     /// Full-size layers of an export are too big to keep around.
     func forget() { flush(); pool = [] }
 
     /// Four bytes for each pixel, colours premultiplied by how solid they are.
-    func picture(_ rgba: [UInt8], _ w: Int, _ h: Int) -> Picture { rgba.withUnsafeBytes { upload($0.baseAddress!, w, h, stride: w * 4, isMask: false) } }
+    func picture(_ rgba: some ContiguousBytes, _ w: Int, _ h: Int) -> Picture { rgba.withUnsafeBytes { upload($0.baseAddress!, w, h, stride: w * 4, isMask: false) } }
     func mask(_ alpha: [Float], _ w: Int, _ h: Int) -> Picture { mask(alpha.map { UInt8(clamp($0) * 255) }, w, h) }
     func mask(_ bytes: [UInt8], _ w: Int, _ h: Int) -> Picture { bytes.withUnsafeBytes { upload($0.baseAddress!, w, h, stride: w, isMask: true) } }
     func upload(_ bytes: UnsafeRawPointer, _ w: Int, _ h: Int, stride: Int, isMask: Bool, small: Bool = true) -> Picture {
@@ -202,10 +202,10 @@ struct Uniforms {
         run("fill", on: to.texture, blend, u, [], at: at)
     }
     /// One shader from pictures to a new layer of the same size as the first.
-    func made(_ shader: String, _ from: [MTLTexture], a: SIMD4<Float> = .zero, b: SIMD4<Float> = .zero, colour: SIMD4<Float> = .one) -> Layer {
+    func made(_ shader: String, _ from: [MTLTexture], a: SIMD4<Float> = .zero, b: SIMD4<Float> = .zero, c: SIMD4<Float> = .zero, d: SIMD4<Float> = .zero, colour: SIMD4<Float> = .one) -> Layer {
         let to = layer(from[0].width, from[0].height)
         var u = Uniforms()
-        u.a = a; u.b = b; u.colour = colour
+        u.a = a; u.b = b; u.c = c; u.d = d; u.colour = colour
         run(shader, on: to.texture, .replace, u, from)
         return to
     }
@@ -241,7 +241,7 @@ struct Uniforms {
     /// The colours of a tone as a table on the graphics chip. The last few are kept.
     func table(_ m: Tone) -> MTLTexture {
         var tone = m
-        tone.sharpness = 0; tone.blur = 0; tone.bokeh = 0; tone.solid = 0
+        tone.sharpness = 0; tone.texture = 0; tone.dehaze = 0; tone.grain = 0; tone.blur = 0; tone.bokeh = 0; tone.solid = 0
         if let i = tables.firstIndex(where: { $0.tone == tone }) { let t = tables.remove(at: i); tables.append(t); return t.texture }
         let d = MTLTextureDescriptor()
         d.textureType = .type3D; d.pixelFormat = .rgba16Float; d.width = GRID; d.height = GRID; d.depth = GRID; d.usage = .shaderRead; d.storageMode = storage

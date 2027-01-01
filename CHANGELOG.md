@@ -2,6 +2,18 @@
 
 Each section becomes the release notes that the app shows before it updates.
 
+## 0.1.8
+
+- Light and colour: new Exposure, Dehaze, Texture and Grain sliders.
+- Reset light and colour: puts every slider of the selected mask back. Undo brings them back.
+- Auto: one click gives light and colour a good starting point, for the whole photo or one mask.
+- Pick white: click something grey or white to take a colour cast away.
+- Copy look and Paste look: use the light, colours and filter of one mask on another.
+- A small graph shows dark, middle and bright, and warns when bright or dark areas have lost their detail.
+- Mac: the app is about 35 MB smaller, and opening a big photo needs less memory.
+- Mac: opening Curves no longer stops the app on some older graphics chips.
+- Mac: the first start after this update prepares the Neural Engine again, which takes a minute or two.
+
 ## 0.1.7
 
 - Mac: PhotoMini is rewritten as a native Mac app. The download is less than half the size.

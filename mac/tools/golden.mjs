@@ -23,7 +23,7 @@ const hole = Uint8Array.from({ length: W0 * H0 }, (_, i) => { const x = i % W0, 
 const healed = photo(), stroke = photo(), filled = photo();
 X.heal(healed, hole, W0, H0); X.healStroke(stroke, W0, H0, [{ x: 20, y: 20 }, { x: 50, y: 30 }], 3); F.fillHole(filled, hole, W0, H0);
 const other = photo().map((v, i) => (i % 4 === 3 ? 255 : v * [1.1, 0.8, 0.5][i % 4]));
-const sets = { light: { brightness: 40, contrast: 20, highlights: -30, shadows: 50 }, colour: { warmth: 45, tint: -20, saturation: 30, vibrance: -40, hue: 60 }, film: { wash: 70, washColour: '#2244aa', contrast: -30 },
+const sets = { exposed: { exposure: 45, warmth: 10 }, light: { brightness: 40, contrast: 20, highlights: -30, shadows: 50 }, colour: { warmth: 45, tint: -20, saturation: 30, vibrance: -40, hue: 60 }, film: { wash: 70, washColour: '#2244aa', contrast: -30 },
   curves: { curves: { all: [[0, 0.1], [0.4, 0.3], [1, 1]], red: [[0, 0], [0.5, 0.7], [1, 0.9]] } }, mixer: { mixer: { red: [40, 20, -30], blue: [-60, 50, 40] } } };
 const spots = Array.from({ length: 40 }, (_, i) => [noise(i, 5), noise(i, 7), noise(i, 11)]);
 const lutLooks = L.unpackLooks(JSON.parse(readFileSync(new URL('../../src/luts.json', import.meta.url))), new Uint8Array(readFileSync(new URL('../../src/luts.bin', import.meta.url))));
@@ -39,6 +39,9 @@ const golden = {
   lamp: r4(X.lampLight({ map: near, size: n }, { values: Uint8Array.from(near, v => v * 255), w: n, h: n }, { x: 0.4, y: 0.3, z: 0.5, r: 0.4 }, W0, H0)),
   adjust: Object.fromEntries(Object.entries(sets).map(([k, m]) => [k, spots.map(c => r4(L.adjust(c, { ...L.NEUTRAL, ...m })))])),
   looks: Object.fromEntries([...L.LOOKS, lutLooks[0], lutLooks.at(-1)].map(l => [l.id, baked({ look: l, lookAmount: 80, brightness: 10 })])),
+  white: [[0.8, 0.7, 0.5], [0.4, 0.5, 0.6], [0.9, 0.2, 0.2]].map(c => { const g = L.neutralise(c); return [g.warmth, g.tint]; }),
+  auto: [L.autoTone(px), L.autoTone(px.map((v, i) => (i % 4 === 3 ? 255 : v * 0.3)), i => (i % W0) / W0)],
+  haze: (h => ({ map: r4(h.map), air: r4(h.air) }))(X.hazeOf(px, W0, H0)), levels: X.countLevels(px.map((v, i) => (i % 4 === 3 ? 255 : v * 2 - 100))),
   curve: r4(L.curveTable([[0, 0.1], [0.3, 0.5], [0.6, 0.4], [1, 0.95]])), match: r4(matchTable(px, other, 9).table),
   matrix: levels.map(g => W.matrixOf(g, 1200, 800)),
   head: Z.frameHead({ x: 400, y: 200, w: 200, h: 300 }, 0.82, 35 / 45, 1000, 1500), sheet: Z.PAPERS.map(p => Z.sheetLayout([35, 45], p.mm).spots.map(s => [s.x, s.y])),

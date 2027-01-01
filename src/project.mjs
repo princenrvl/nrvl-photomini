@@ -1,6 +1,6 @@
 // Project files, the crash copy and shared styles. Everything read back is checked field by field, because a file
 // can come from anyone. No DOM, so it also runs in Node tests.
-import { HUES, NEUTRAL } from './looks.mjs';
+import { HUES, LIGHT, NEUTRAL } from './looks.mjs';
 import { LEVEL } from './warp.mjs';
 
 export const EMPTY = { ...NEUTRAL, ops: [], soften: 0, grow: 0, layer: null };
@@ -46,7 +46,7 @@ const colour = (v, other) => (/^#[0-9a-f]{6}$/i.test(v) ? v : other);
 const point = p => ({ x: num(p?.x, -LIMIT, LIMIT, 0), y: num(p?.y, -LIMIT, LIMIT, 0) });
 const area = r => ({ x: num(r?.x, -LIMIT, LIMIT, 0), y: num(r?.y, -LIMIT, LIMIT, 0), w: num(r?.w, 0, LIMIT, 1), h: num(r?.h, 0, LIMIT, 1) });
 const list = (v, most) => (Array.isArray(v) ? v.slice(0, most) : []);
-const RANGE = { brightness: [-100, 100], lookAmount: [0, 100], pictureAmount: [0, 100], wash: [0, 100], solid: [0, 100], blur: [0, 100], bokeh: [0, 100], hue: [-180, 180] };
+const RANGE = { brightness: [-100, 100], grain: [0, 100], lookAmount: [0, 100], pictureAmount: [0, 100], wash: [0, 100], solid: [0, 100], blur: [0, 100], bokeh: [0, 100], hue: [-180, 180] };
 const BLENDS = ['screen', 'source-over', 'multiply', 'overlay', 'soft-light', 'luminosity', 'color'];
 
 // `find` turns a saved picture or filter back into the real one. It may return nothing.
@@ -162,6 +162,7 @@ export function fromStyle(op, w, h) {
 
 // ---------- History: says in a few words what changed between two steps ----------
 const WORDS = {
+  exposure: 'Exposure', dehaze: 'Dehaze', texture: 'Texture', grain: 'Grain',
   brightness: 'Brightness', contrast: 'Contrast', highlights: 'Highlights', shadows: 'Shadows', saturation: 'Saturation', vibrance: 'Vibrance', hue: 'Hue', warmth: 'Warmth', tint: 'Tint', sharpness: 'Sharpness', blur: 'Blur', bokeh: 'Bokeh',
   wash: 'Colour film', washColour: 'Film colour', solid: 'Solid colour', solidColour: 'Solid colour', curves: 'Curves', mixer: 'Colour mixer', lookAmount: 'Filter strength', pictureAmount: 'Second photo strength', blend: 'Blend', soften: 'Soften edge', grow: 'Grow edge',
 };
@@ -187,6 +188,8 @@ export function describe(from, to) {
     return (last.range ? (last.range.of === 'depth' ? 'Masked by distance' : 'Masked by light') : DRAWN[last.kind] ?? 'Smart mask') + (i > 1 ? where : '');
   }
   if (m.ops !== was.ops && was.ops.length) return `Cleared mask ${i}`;
+  // Several sliders at once come from Auto, Reset or a pasted look.
+  if (LIGHT.filter(k => m[k] !== was[k]).length > 1) return (LIGHT.every(k => m[k] === EMPTY[k]) ? 'Reset light and colour' : 'Light and colour') + where;
   if (key === 'look') return (m.look ? `Filter ${m.look.name ?? ''}`.trim() : 'No filter') + where;
   if (key === 'picture') return (m.picture ? 'Second photo' : 'Removed second photo') + where;
   if (!key) return `New mask ${i}`;

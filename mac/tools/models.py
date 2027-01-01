@@ -1,12 +1,13 @@
 """Converts the models in ../models to Core ML, into mac/Models. Run it through tools/models.sh.
 
-The graphs are first simplified for one fixed input size, then rebuilt node by node. Weights stay in 16 bits, and the
-distance model keeps its 4-bit weights exactly. Positions (sine and cosine) stay in 32 bits.
+The graphs are first simplified for one fixed input size, then rebuilt node by node. Weights are kept in 16 or 8
+bits, and the distance model keeps its 4-bit weights exactly. Positions (sine and cosine) stay in 32 bits.
 """
 import subprocess, sys, tempfile, warnings
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 import coremltools as ct
+import coremltools.optimize.coreml as co
 import numpy as np
 import onnx
 import onnxruntime as ort
@@ -53,7 +54,18 @@ def bake(m):
     g=m.graph; g.initializer.append(nh.from_array(np.ones((1,1,1),np.int64),'input_labels'))
     for v in [v for v in g.input if v.name=='input_labels']: g.input.remove(v)
     return m
+# Weights stored in 8 bits, one scale for each channel. Only here: the decoder found worse masks that way, and the small models save little.
+EIGHT={'end'}
 CONSTFOLD={'Add':np.add,'Mul':np.multiply,'Sub':np.subtract,'Div':np.divide}
+def rebuilt(a):
+    """The table of positions is a small picture made bigger and a small tile repeated, so three small matrices hold all of it."""
+    assert a.shape[0] == 1 and a.shape[2] == a.shape[3], a.shape # channels, rows, columns
+    t = a[0].astype(np.float64); r = 16
+    rows, columns = (np.linalg.svd(x.reshape(len(x), -1), full_matrices=False)[0][:, :r] for x in (t.transpose(1, 0, 2), t.transpose(2, 0, 1)))
+    small = np.einsum('hi,chw,wj->cij', rows, t, columns)
+    assert np.abs(np.einsum('hi,cij,wj->chw', rows, small, columns) - t).max() < 2e-4
+    x = mb.matmul(x=rows[None, None].astype(np.float32), y=small[None].astype(np.float32))
+    return mb.matmul(x=x, y=columns.T[None, None].astype(np.float32))
 def convert(path, out, quant=None, target=ct.target.macOS15):
     """Rebuilds a simplified graph as a Core ML program, one node at a time."""
     m=onnx.shape_inference.infer_shapes(onnx.load(path)); g=m.graph
@@ -78,6 +90,7 @@ def convert(path, out, quant=None, target=ct.target.macOS15):
             if t=='ScatterND' and n.input[1] in v and 0 in np.shape(I[1]): v[o]=I[0]; continue
             if t=='ScatterND' and n.input[2] in gone: v[o]=I[0]; continue
             if all(isinstance(x,np.ndarray) for x in I if x is not None) and t in CONSTFOLD: v[o]=CONSTFOLD[t](*I); continue
+            if t=='Add' and isinstance(I[1],np.ndarray) and I[1].size>5e6: I[1]=rebuilt(I[1])
             if t in('Add','Sub','Mul'): r=getattr(mb,t.lower())(x=f32(I[0]),y=f32(I[1]),name=nm)
             elif t=='Div': r=mb.real_div(x=f32(I[0]),y=f32(I[1]),name=nm)
             elif t=='Pow': r=mb.pow(x=I[0],y=f32(I[1]),name=nm)
@@ -144,7 +157,10 @@ def convert(path, out, quant=None, target=ct.target.macOS15):
     exec(f'def named({args}): return body({args})',space)
     prog=mb.program(input_specs=[mb.TensorSpec(shape=tuple(sh[n])) for n in names], opset_version=target)(space['named'])
     pre=ct.transform.FP16ComputePrecision(op_selector=lambda op: not op.name.startswith('exact_') and op.op_type not in('sin','cos'))
-    ml=ct.convert(prog,convert_to='mlprogram',minimum_deployment_target=target,compute_precision=pre,skip_model_load=True)
+    passes=ct.PassPipeline.DEFAULT
+    if path.endswith('start.onnx'): passes.set_options('common::const_elimination',{'skip_const_by_size':'100000'}) # or the table comes back
+    ml=ct.convert(prog,convert_to='mlprogram',minimum_deployment_target=target,compute_precision=pre,skip_model_load=True,pass_pipeline=passes)
+    if Path(out).stem in EIGHT: ml=co.linear_quantize_weights(ml,co.OptimizationConfig(global_config=co.OpLinearQuantizerConfig(mode='linear_symmetric',dtype='int8',granularity='per_channel')))
     ml.save(str(out))
 
 def simplify(source, out, dims, fix=lambda m: m):

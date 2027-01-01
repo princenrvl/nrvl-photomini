@@ -174,7 +174,7 @@ struct Stage: View {
 struct Edit: View {
     let s: Studio
     @State private var light = true
-    @State private var curves = false
+    @State private var curves = ProcessInfo.processInfo.environment["PHOTOMINI_CHECK"] != nil // the release check draws it too
     @State private var mixer = false
     @State private var filter = true
     @State private var second = false
@@ -191,15 +191,26 @@ struct Edit: View {
                     }
                     title("Edit")
                     ForEach(s.doc.masks.indices, id: \.self) { i in Button(s.maskName(i)) { s.select(i) }.buttonStyle(Flat(on: i == s.doc.active, wide: true, raised: true, left: true)).marked(i == 0 ? "whole photo" : nil) }
+                    HStack(spacing: 8) {
+                        Button("Copy look") { s.copyLook() }.buttonStyle(Flat(wide: true, raised: true)).disabled(!m.hasLook).help("Copies the light, colours and filter of the selected mask")
+                        Button("Paste look") { s.pasteLook() }.buttonStyle(Flat(wide: true, raised: true)).disabled(s.copied == nil)
+                    }
                     HStack(spacing: 8) { Button("New mask") { s.newMask() }.buttonStyle(Flat(wide: true, raised: true)); Button("Remove") { s.removeMask() }.buttonStyle(Flat(raised: true)).disabled(!some) }
                     HStack(spacing: 8) {
                         Button("Combine") { s.popup = .combine }.buttonStyle(Flat(wide: true, raised: true, pad: 4)).disabled(!some || others.isEmpty).pop(s, .combine, .leading) { Combine(s: s, others: others) }
                         Button("Behind subject") { Task { await s.addFound("subjects", .sub) } }.buttonStyle(Flat(wide: true, raised: true, pad: 4)).disabled(!some).help("Hides this mask where the main subject is").marked("behind")
                     }
                     fold("Light and colour", $light) {
+                        Graph(levels: s.levels, theme: s.theme)
+                        if let lost { Text(lost).font(face(12)).foregroundStyle(s.theme.muted).fixedSize(horizontal: false, vertical: true) }
+                        HStack(spacing: 8) {
+                            Button("Auto") { s.autoLight() }.buttonStyle(Flat(wide: true, raised: true)).help("Sets light and colour to a good starting point")
+                            Button("Pick white") { s.pickWhite() }.buttonStyle(Flat(on: s.picking, wide: true, raised: true)).help("Click something grey or white to take a colour cast away")
+                        }
                         ForEach(SLIDERS, id: \.name) { x in slider(x.name, m.tone[keyPath: x.key], x.low, x.high) { v in { $0.tone[keyPath: x.key] = v } }.id(x.name) }
                         row(HStack(spacing: 6) { label("Colour film"); Ink(name: "Film colour", hex: m.tone.washColour, change: { c in s.slide { $0.tone.washColour = c } }, done: { s.commit() }) }, Track("Colour film strength", m.tone.wash, width: 80, change: { v in s.slide { $0.tone.wash = v } }, done: { s.commit() }))
                         row(HStack(spacing: 6) { label("Solid colour"); Ink(name: "Solid colour", hex: m.tone.solidColour, change: { c in s.slide { $0.tone.solidColour = c } }, done: { s.commit() }) }, Track("Solid colour strength", m.tone.solid, width: 80, change: { v in s.slide { $0.tone.solid = v } }, done: { s.commit() }))
+                        Button("Reset light and colour") { s.resetLight() }.buttonStyle(Flat(wide: true, raised: true)).disabled(m.tone.isPlainLight)
                     }
                     fold("Curves", $curves) {
                         Choice([("all", "All"), ("red", "Red"), ("green", "Green"), ("blue", "Blue")], s.channel, spread: true, raised: true) { s.channel = $0 }
@@ -227,6 +238,10 @@ struct Edit: View {
                 }.padding(EdgeInsets(top: 10, leading: 12, bottom: 16, trailing: 12))
             }.onChange(of: s.lesson?.i) { if let k = s.lesson?.step?.show { light = light || SLIDERS.contains { $0.name == k }; withAnimation { r.scrollTo(k) } } }
         }.frame(width: 252).background(s.theme.panel)
+    }
+    private var lost: String? {
+        let l = s.levels, parts = [(l?.bright ?? 0) > 0.01 ? "bright" : nil, (l?.dark ?? 0) > 0.01 ? "dark" : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : "Some \(parts.joined(separator: " and ")) areas have lost their detail."
     }
     private var others: [Int] { s.doc.masks.indices.dropFirst().filter { $0 != s.doc.active && !s.doc.masks[$0].ops.isEmpty } }
     private func title(_ t: String) -> some View { Text(t).font(face(13, 700, width: 108)).padding(.top, 10).accessibilityAddTraits(.isHeader) }
@@ -268,19 +283,40 @@ private struct Combine: View {
     }
 }
 /// Click to add a point, drag to move it, double-click to remove it.
+// The graph and the curve are plain shapes. SwiftUI.Canvas stops the whole app on Macs with an old or virtual graphics chip.
+/// How much of the photo is dark, middle and bright.
+private struct Graph: View {
+    let levels: LevelCount?, theme: Theme
+    private struct Hill: Shape {
+        let bins: [Int], top: Double
+        func path(in r: CGRect) -> Path {
+            var p = Path()
+            p.move(to: CGPoint(x: 0, y: r.height))
+            for (i, v) in bins.enumerated() { p.addLine(to: CGPoint(x: Double(i) / 63 * r.width, y: r.height - min(1, Double(v) / top) * (r.height - 3))) }
+            p.addLine(to: CGPoint(x: r.width, y: r.height))
+            return p
+        }
+    }
+    var body: some View {
+        let bins = levels?.bins ?? [], top = Double(max(1, bins.flatMap { $0[1..<63] }.max() ?? 1)) // the outer steps may tower over the rest
+        let colours = [Color(hex: "#e5484d"), Color(hex: "#30a46c"), Color(hex: "#3e7bfa"), theme.ink]
+        ZStack { ForEach(bins.indices, id: \.self) { i in Hill(bins: bins[i], top: top).fill(colours[i].opacity(0.5)) } }
+        .frame(maxWidth: .infinity).frame(height: 56).background(theme.ground).clipShape(RoundedRectangle(cornerRadius: 6))
+        .accessibilityElement().accessibilityLabel("How much of the photo is dark, middle and bright")
+    }
+}
 private struct Curve: View {
     let s: Studio
     @State private var held: Int?
     @State private var list: [Point] = []
     var body: some View {
         let w = 212.0, h = 150.0, t = s.theme, colour = ["red": Color(hex: "#ff5a4d"), "green": Color(hex: "#3fbf6a"), "blue": Color(hex: "#5b9dff")][s.channel] ?? t.ink
-        SwiftUI.Canvas { g, _ in
-            var grid = Path(), line = Path()
+        let grid = Path { grid in
             for k in [0.25, 0.5, 0.75] { grid.move(to: CGPoint(x: w * k, y: 0)); grid.addLine(to: CGPoint(x: w * k, y: h)); grid.move(to: CGPoint(x: 0, y: h * k)); grid.addLine(to: CGPoint(x: w, y: h * k)) }
-            line.addLines(curveTable(s.curve).enumerated().map { CGPoint(x: Double($0.offset) / 255 * w, y: h - $0.element * h) })
-            g.stroke(grid, with: .color(t.line)); g.stroke(line, with: .color(colour), lineWidth: 2)
-            for p in s.curve { g.fill(Path(ellipseIn: CGRect(x: p.x * w - 4.5, y: h - p.y * h - 4.5, width: 9, height: 9)), with: .color(colour)) }
         }
+        let line = Path { line in line.addLines(curveTable(s.curve).enumerated().map { CGPoint(x: Double($0.offset) / 255 * w, y: h - $0.element * h) }) }
+        let dots = Path { dots in for p in s.curve { dots.addEllipse(in: CGRect(x: p.x * w - 4.5, y: h - p.y * h - 4.5, width: 9, height: 9)) } }
+        ZStack { grid.stroke(t.line); line.stroke(colour, lineWidth: 2); dots.fill(colour) }
         .frame(width: w, height: h).background(t.ground).clipShape(RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(t.line)).contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0).onChanged { g in
             let q = Point(clamp(g.location.x / w), clamp(1 - g.location.y / h))

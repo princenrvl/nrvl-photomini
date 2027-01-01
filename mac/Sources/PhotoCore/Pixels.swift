@@ -150,3 +150,46 @@ public func lampLight(map: [Float], size: Int, values: [UInt8], vw: Int, vh: Int
     }
     return out
 }
+
+/// How much haze lies over each part of a photo, from 0 to 1, and the colour of that haze.
+public struct Haze: Sendable { public let map: [Float], w: Int, h: Int, air: [Double] }
+/// A clear outdoor spot always has something dark or colourful nearby, so the darkest channel around a spot shows the haze (He et al.).
+public func hazeOf(_ rgba: [UInt8], _ w: Int, _ h: Int) -> Haze {
+    let n = w * h, long = max(w, h), r = max(1, round(half: Double(long) / 80))
+    var low = [Float](repeating: 0, count: n), grey = low
+    for i in 0..<n { let r = Float(rgba[i * 4]), g = Float(rgba[i * 4 + 1]), b = Float(rgba[i * 4 + 2]); low[i] = min(r, g, b) / 255; grey[i] = (r * 0.3 + g * 0.59 + b * 0.11) / 255 }
+    func least(_ from: [Float], _ count: Int, _ lines: Int, _ step: Int, _ jump: Int) -> [Float] {
+        var to = from
+        from.withUnsafeBufferPointer { f in to.withUnsafeMutableBufferPointer { t in
+            for l in 0..<lines { for i in 0..<count {
+                var v: Float = 1
+                for j in max(0, i - r)...min(count - 1, i + r) { v = min(v, f[l * jump + j * step]) }
+                t[l * jump + i * step] = v
+            } }
+        } }
+        return to
+    }
+    let dark = least(least(low, w, h, 1, w), h, w, w, 1), limit = dark.sorted()[Int(Double(n) * 0.999)]
+    // The haze has the colour of the most hazy thousandth of the photo.
+    var air = [0.0, 0, 0], count = 0.0
+    for i in 0..<n where dark[i] >= limit { count += 1; for k in 0..<3 { air[k] += Double(rgba[i * 4 + k]) / 255 } }
+    air = air.map { max(0.5, $0 / count) }
+    let most = Float(air.max()!)
+    return Haze(map: snapToEdges(dark.map { min(1, $0 / most) }, grey, w, h, max(2, round(half: Double(long) / 20)), stretch: 1), w: w, h: h, air: air)
+}
+
+/// How often each level of red, green, blue and light occurs, in 64 steps, and the share of pixels that lost all detail.
+public struct LevelCount: Equatable, Sendable { public var bins = [[Int]](repeating: [Int](repeating: 0, count: 64), count: 4), dark = 0.0, bright = 0.0 }
+public func countLevels(_ rgba: [UInt8]) -> LevelCount {
+    var l = LevelCount(), all = 0.0
+    for i in stride(from: 0, to: rgba.count, by: 4) where rgba[i + 3] >= 128 {
+        let r = Int(rgba[i]), g = Int(rgba[i + 1]), b = Int(rgba[i + 2])
+        all += 1; l.bins[0][r >> 2] += 1; l.bins[1][g >> 2] += 1; l.bins[2][b >> 2] += 1
+        let light = 0.2126 * Double(r) + 0.7152 * Double(g) + 0.0722 * Double(b)
+        l.bins[3][Int(light) >> 2] += 1
+        if max(r, g, b) <= 2 { l.dark += 1 }
+        if min(r, g, b) >= 253 { l.bright += 1 }
+    }
+    if all > 0 { l.dark /= all; l.bright /= all }
+    return l
+}

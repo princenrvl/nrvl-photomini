@@ -59,14 +59,15 @@ private func far(_ a: [UInt8], _ b: [Double]) -> Double { far(a.map(Double.init)
     #expect(far(lampLight(map: near, size: n, values: near.map { UInt8($0 * 255) }, vw: n, vh: n, Lamp(x: 0.4, y: 0.3, z: 0.5, r: 0.4), W, H), numbers("lamp")) < 1e-3)
 }
 @Test func colours() throws {
-    var light = Tone(), colour = Tone(), film = Tone(), curves = Tone(), mixer = Tone()
+    var exposed = Tone(), light = Tone(), colour = Tone(), film = Tone(), curves = Tone(), mixer = Tone()
+    exposed.exposure = 45; exposed.warmth = 10
     light.brightness = 40; light.contrast = 20; light.highlights = -30; light.shadows = 50
     colour.warmth = 45; colour.tint = -20; colour.saturation = 30; colour.vibrance = -40; colour.hue = 60
     film.wash = 70; film.washColour = "#2244aa"; film.contrast = -30
     curves.curves = ["all": [Point(0, 0.1), Point(0.4, 0.3), Point(1, 1)], "red": [Point(0, 0), Point(0.5, 0.7), Point(1, 0.9)]]
     mixer.mixer = ["red": [40, 20, -30], "blue": [-60, 50, 40]]
     let want = golden["adjust"] as! [String: [[Double]]]
-    for (name, m) in ["light": light, "colour": colour, "film": film, "curves": curves, "mixer": mixer] {
+    for (name, m) in ["exposed": exposed, "light": light, "colour": colour, "film": film, "curves": curves, "mixer": mixer] {
         let a = Adjuster(m)
         for i in 0..<40 { let c = a(RGB(noise(i, 5), noise(i, 7), noise(i, 11))); #expect(far([c.x, c.y, c.z], want[name]![i]) < 1e-4, "\(name) \(i)") }
     }
@@ -80,6 +81,18 @@ private func far(_ a: [UInt8], _ b: [Double]) -> Double { far(a.map(Double.init)
     }
     let tint = [1.1, 0.8, 0.5], other = px.enumerated().map { i, v in i % 4 == 3 ? 255 : UInt8(min(255, Double(v) * tint[i % 4]).rounded(.toNearestOrEven)) }
     #expect(far(matchTable(px, other, 9), numbers("match")) < 1e-3)
+}
+@Test func lightHelpers() {
+    let white = golden["white"] as! [[Double]], auto = golden["auto"] as! [[String: Double]], dim = px.enumerated().map { i, v in i % 4 == 3 ? 255 : UInt8((Double(v) * 0.3).rounded(.toNearestOrEven)) }
+    for (c, want) in zip([RGB(0.8, 0.7, 0.5), RGB(0.4, 0.5, 0.6), RGB(0.9, 0.2, 0.2)], white) { let g = neutralise(c); #expect([g.warmth, g.tint] == want) }
+    for (t, want) in zip([autoTone(px)!, autoTone(dim, weight: { Double($0 % W) / Double(W) })!], auto) {
+        #expect(["brightness": t.brightness, "contrast": t.contrast, "highlights": t.highlights, "shadows": t.shadows, "dehaze": t.dehaze, "vibrance": t.vibrance] == want)
+    }
+    #expect(autoTone(px, weight: { _ in 0 }) == nil)
+    let h = hazeOf(px, W, H), want = golden["haze"] as! [String: [Double]]
+    #expect(far(h.map, want["map"]!) < 1e-3 && far(h.air, want["air"]!) < 1e-4)
+    let l = countLevels(px.enumerated().map { i, v in i % 4 == 3 ? 255 : UInt8(clamping: Int(v) * 2 - 100) }), g = golden["levels"] as! [String: Any]
+    #expect(l.bins == g["bins"] as! [[Int]] && l.dark == g["dark"] as! Double && l.bright == g["bright"] as! Double)
 }
 @Test func cubes() throws {
     let look = try parseCube("TITLE \"x\"\nLUT_3D_SIZE 2\n" + (0..<8).map { "\($0 & 1) \($0 >> 1 & 1) \($0 >> 2)" }.joined(separator: "\n"), name: "Plain")

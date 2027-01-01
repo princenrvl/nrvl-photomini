@@ -79,6 +79,46 @@ extension Studio {
         }
         if done && before != nil { commit() }
     }
+    // ---------- Light helpers ----------
+    func setLight(_ change: (Mask) -> Void) { showPhoto(); commit(edit(change)) }
+    func resetLight() { setLight { $0.tone = $0.tone.withPlainLight } }
+    func copyLook() { copied = active.tone; say("Copied this look. Select another mask, then paste it.") }
+    func pasteLook() { if photo != nil, let copied { setLight { $0.tone = copied } } }
+    func autoLight() {
+        guard let photo else { return }
+        let i = doc.active, from = active.tone, cover = coverage
+        guard let t = autoTone(tile(photo, .whole, LOGITS, LOGITS).rgba, from, weight: i > 0 ? { Double(cover[$0]) } : nil) else { return say("This mask is empty. Mark an area first.") }
+        setLight { $0.tone = t }
+    }
+    func pickWhite() {
+        guard photo != nil, mode == .mask else { return }
+        picking.toggle(); hover = nil
+        if picking { say("Click something in the photo that should be grey or white.") } else { toast = nil }
+        showChip(); showCursor(); draw()
+    }
+    func takeWhite(_ p: Point) {
+        picking = false; toast = nil; showCursor()
+        guard let photo, p.x >= 0, p.y >= 0, p.x < photo.w, p.y < photo.h else { return }
+        // An average of a few pixels, because one alone can be noise.
+        let (px, w, h) = pixels(photo, 1024), x = min(w - 1, Int(p.x / photo.w * Double(w))), y = min(h - 1, Int(p.y / photo.h * Double(h)))
+        var c = RGB(repeating: 0), n = 0.0
+        for j in max(0, y - 2)...min(h - 1, y + 2) { for i in max(0, x - 2)...min(w - 1, x + 2) { let k = (j * w + i) * 4; c += RGB(Double(px[k]), Double(px[k + 1]), Double(px[k + 2])) / 255; n += 1 } }
+        c /= n
+        if c.max() < 0.06 { return say("That spot is too dark to tell. Pick a lighter grey or white.") }
+        if c.min() > 0.985 { return say("That spot is pure white already. Pick something a little darker.") }
+        let white = neutralise(doc.active > 0 ? Adjuster(doc.masks[0].tone)(c) : c) // a mask starts from what the whole photo looks like
+        setLight { $0.tone.warmth = white.warmth; $0.tone.tint = white.tint }
+    }
+    /// The small graph above the sliders. It waits for a pause, so dragging stays smooth.
+    func countSoon() {
+        levelsTimer?.cancel()
+        levelsTimer = Task { try? await Task.sleep(for: .milliseconds(150)); if !Task.isCancelled { countNow() } }
+    }
+    func countNow() {
+        guard let photo, let renderer else { return }
+        let o = renderer.outSize, s = fitted(Double(o.w), Double(o.h), 320)
+        levels = countLevels(gpu.read(Renderer(photo, doc).still(s.w, s.h, .photo, solid: false)))
+    }
     var curve: [Point] { active.tone.curves[channel] ?? [Point(0, 0), Point(1, 1)] }
     func setCurve(_ p: [Point], done: Bool) {
         let plain = p.count == 2 && p[0] == Point(0, 0) && p[1] == Point(1, 1)
@@ -253,4 +293,16 @@ extension Studio {
         CGImageDestinationFinalize(to)
         await open(data as Data, "practice.jpg")
     }
+}
+
+extension Tone {
+    /// The sliders of Light and colour back at their usual values. Curves, colour mixer and filter stay.
+    var withPlainLight: Tone {
+        var t = self
+        let plain = Tone()
+        for s in SLIDERS { t[keyPath: s.key] = plain[keyPath: s.key] }
+        t.wash = plain.wash; t.washColour = plain.washColour; t.solid = plain.solid; t.solidColour = plain.solidColour
+        return t
+    }
+    var isPlainLight: Bool { self == withPlainLight }
 }

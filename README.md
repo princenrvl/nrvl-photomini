@@ -138,7 +138,8 @@ Shapes, gradients, rays and text keep handles, so you can move them later. Hold 
 
 Every mask carries its own edits, and you can stack as many masks as you like. Choose Whole photo to edit everything at once.
 
-- **Light and colour:** brightness, contrast, highlights, shadows, saturation, vibrance, hue, warmth, tint, sharpness, blur, bokeh, and a film or solid of any colour. Double-click a slider to reset it.
+- **Light and colour:** exposure, brightness, contrast, highlights, shadows, dehaze, saturation, vibrance, hue, warmth, tint, texture, sharpness, grain, blur, bokeh, and a film or solid of any colour. Double-click a slider to reset it, or reset them all at once.
+- **Light helpers:** Auto for a quick start, Pick white against colour casts, a graph that warns about lost detail, and Copy look to use one mask's look on another.
 - **Curves and colour mixer:** curves for all colours or red, green and blue alone. The mixer changes hue, saturation and lightness of eight colours.
 - **Filters:** 56 built in, grouped for portraits, landscapes, city and night, film, and black and white, with a strength slider. Add any 3D `.cube` LUT by button or by dropping it on the window.
 - **Match a photo:** copies the colours and mood of another picture.

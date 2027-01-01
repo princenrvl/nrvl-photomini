@@ -123,3 +123,42 @@ export function lampLight({ map, size }, { values, w: vw, h: vh }, lamp, w, h) {
   }
   return out;
 }
+
+// How much haze lies over each part of a photo, from 0 to 1, and the colour of that haze. A clear outdoor spot always has
+// something dark or colourful nearby, so the darkest channel around a spot shows the haze (He et al.).
+export function hazeOf(rgba, w, h) {
+  const n = w * h, long = Math.max(w, h), low = new Float32Array(n), grey = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2]; low[i] = Math.min(r, g, b) / 255; grey[i] = (r * 0.3 + g * 0.59 + b * 0.11) / 255; }
+  const r = Math.max(1, Math.round(long / 80));
+  const least = (from, count, lines, step, jump) => {
+    const to = new Float32Array(n);
+    for (let l = 0; l < lines; l++) for (let i = 0; i < count; i++) {
+      let v = 1;
+      for (let j = Math.max(0, i - r); j <= Math.min(count - 1, i + r); j++) v = Math.min(v, from[l * jump + j * step]);
+      to[l * jump + i * step] = v;
+    }
+    return to;
+  };
+  const dark = least(least(low, w, h, 1, w), h, w, w, 1);
+  // The haze has the colour of the most hazy thousandth of the photo.
+  const limit = Float32Array.from(dark).sort()[Math.floor(n * 0.999)], air = [0, 0, 0];
+  let count = 0;
+  for (let i = 0; i < n; i++) if (dark[i] >= limit) { count++; for (let k = 0; k < 3; k++) air[k] += rgba[i * 4 + k] / 255; }
+  for (let k = 0; k < 3; k++) air[k] = Math.max(0.5, air[k] / count);
+  const most = Math.max(...air);
+  return { map: snapToEdges(dark.map(v => Math.min(1, v / most)), grey, w, h, Math.max(2, Math.round(long / 20)), 1e-3, 1), w, h, air };
+}
+
+// Counts how often each level of red, green, blue and light occurs, in 64 steps, and the share of pixels that lost all detail.
+export function countLevels(rgba) {
+  const bins = [0, 1, 2, 3].map(() => new Array(64).fill(0));
+  let all = 0, dark = 0, bright = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (rgba[i + 3] < 128) continue;
+    const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+    all++; bins[0][r >> 2]++; bins[1][g >> 2]++; bins[2][b >> 2]++; bins[3][Math.floor(0.2126 * r + 0.7152 * g + 0.0722 * b) >> 2]++;
+    if (Math.max(r, g, b) <= 2) dark++;
+    if (Math.min(r, g, b) >= 253) bright++;
+  }
+  return { bins, dark: all ? dark / all : 0, bright: all ? bright / all : 0 };
+}

@@ -167,11 +167,15 @@ enum Key: Equatable {
                 let mine = i == target ? extra : nil
                 if !m.hasLook || (i > 0 && m.ops.isEmpty && mine == nil) { continue }
                 let mask = i > 0 ? maskLayer(w, h, at, m, mine) : solid(w, h), t = m.tone
-                if t.changesColour || t.sharpness != 0 {
+                if t.changesColour || t.changesDetail {
                     // Negative sharpness is a blur that grows with the slider; positive compares against a fixed small blur.
                     let amount = t.sharpness / 100, soft = amount == 0 ? c : over(c, gpu.blurred(c, amount < 0 ? -amount * unit(at) * 24 : max(0.6, unit(at) * 2.5)))
                     let table = t.changesColour ? gpu.table(t) : gpu.table(Tone())
-                    let done = gpu.made("grade", [c.texture, mask.texture, soft.texture, table], a: SIMD4(Float(amount > 0 ? amount * 1.8 : amount), t.changesColour ? 1 : 0, Float(GRID), 0), b: SIMD4(1, 0, 0, 0))
+                    let middle = t.texture == 0 ? c : over(c, gpu.blurred(c, max(1, unit(at) * 8))), haze = t.dehaze == 0 ? nil : hazeOfPhoto()
+                    let cell = max(1, long / 2500, 1 / at.s) // a grain is never finer than one pixel of the result
+                    let done = gpu.made("grade", [c.texture, mask.texture, soft.texture, table, middle.texture, haze?.map.texture ?? c.texture],
+                                        a: SIMD4(Float(amount > 0 ? amount * 1.8 : amount), t.changesColour ? 1 : 0, Float(GRID), Float(t.grain / 100 * 0.45)), b: SIMD4(1, Float(t.texture / 100 * (t.texture > 0 ? 1.6 : 0.9)), Float(t.dehaze / 100), 0),
+                                        c: haze?.air ?? .one, d: SIMD4(Float(photo.w / cell), Float(photo.h / cell), 0, 0), colour: SIMD4(Float(at.x), Float(at.y), Float(photo.w * at.sx), Float(photo.h * at.sy)))
                     gpu.draw(done, on: c, .replace)
                 }
                 @MainActor func lay(_ l: Layer, _ alpha: Double = 1) { gpu.draw(mask, on: l, .keep); gpu.draw(l, on: c, alpha: alpha) }
@@ -188,6 +192,15 @@ enum Key: Equatable {
                 gpu.draw(gpu.made("mingle", [c.texture, p.texture], a: SIMD4(kind, Float(m.pictureAmount / 100), 0, 0)), on: c, .replace)
             }
         }
+    }
+    /// Worked out from the original photo once, so haze looks the same at every zoom and in the exported file.
+    private func hazeOfPhoto() -> (map: Picture, air: SIMD4<Float>) {
+        if let have = photo.haze { return have }
+        let k = min(1, 512 / long), l = gpu.layer(max(1, round(half: photo.w * k)), max(1, round(half: photo.h * k)))
+        gpu.draw(photo.image.texture, on: l)
+        let h = hazeOf(gpu.read(l), l.w, l.h), made = (gpu.mask(h.map, h.w, h.h), SIMD4(Float(h.air[0]), Float(h.air[1]), Float(h.air[2]), 0))
+        photo.haze = made
+        return made
     }
     private func solid(_ w: Int, _ h: Int) -> Layer { let l = gpu.layer(w, h); gpu.fill(l, RGB(1, 1, 1)); return l }
     /// Blurring fades out towards the borders, so the sharp picture stays underneath.

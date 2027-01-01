@@ -9,20 +9,19 @@ let SRGB = CGColorSpace(name: CGColorSpace.sRGB)!
 let RAW = ["cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2", "pef", "srw"]
 
 // ---------- Reading and writing pictures ----------
-struct Pixels: Sendable { var rgba: [UInt8], w: Int, h: Int, from: (w: Int, h: Int) }
+struct Pixels: Sendable { var rgba: Data, w: Int, h: Int, from: (w: Int, h: Int) }
 /// Reads any picture macOS knows, turned upright, in sRGB, and no larger than `most` on its longest side.
 func decode(_ data: Data, _ name: String, most: Int = MOST) throws -> Pixels {
     let bad = Trouble("the file may be damaged or in a format PhotoMini does not read"), ext = (name as NSString).pathExtension.lowercased()
     func drawn(_ w: Int, _ h: Int, _ from: (Int, Int), _ paint: (CGContext) -> Void) throws -> Pixels {
-        var px = [UInt8](repeating: 0, count: w * h * 4)
-        let ok = px.withUnsafeMutableBytes { b -> Bool in
-            guard let c = CGContext(data: b.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: SRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            c.interpolationQuality = .high
-            paint(c)
-            return true
-        }
-        guard ok else { throw bad }
-        return Pixels(rgba: px, w: w, h: h, from: (w: from.0, h: from.1))
+        // Memory of its own, because macOS keeps ordinary memory of this size for later, even when the app is done with it.
+        let size = w * h * 4, memory = mmap(nil, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0)
+        guard let memory, memory != MAP_FAILED else { throw Trouble("there is not enough memory") }
+        guard let c = CGContext(data: memory, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: SRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { munmap(memory, size); throw bad }
+        c.interpolationQuality = .high
+        paint(c)
+        // Only now, because Data copies a picture of a few pixels and frees the memory at once.
+        return Pixels(rgba: Data(bytesNoCopy: memory, count: size, deallocator: .unmap), w: w, h: h, from: (w: from.0, h: from.1))
     }
     if ext == "svg" {
         guard let image = NSImage(data: data), image.size.width > 0, image.size.height > 0 else { throw bad }
@@ -114,7 +113,7 @@ extension Studio {
         photo = p
         renderer = Renderer(p, d)
         doc = d; before = nil; past = []; future = []
-        hover = nil; live = nil; pointer = nil; wipe = nil; drag = nil; comparing = false; lesson = nil; encoded = nil
+        hover = nil; live = nil; pointer = nil; wipe = nil; drag = nil; picking = false; levels = nil; comparing = false; lesson = nil; encoded = nil
         mode = .mask; tool = .smart; result = view.result; format = view.format; limit = view.limit; quality = view.quality; ratio = "free"; action = .add
         fitted = true; projectFile = nil
         ai = ai == .ready ? .reading : ai
@@ -288,7 +287,7 @@ extension Studio {
             let px = try await busy(why == .match ? "Matching colours…" : "Opening…") { try await away { try decode(Data(contentsOf: url), name, most: why == .match ? 512 : 4096) } }
             guard photo === p else { return }
             if why == .match {
-                let s = fitted(p.w, p.h, 512), mine = tile(p, .whole, s.w, s.h).rgba, table = try await away { matchTable(mine, px.rgba) }
+                let s = fitted(p.w, p.h, 512), mine = tile(p, .whole, s.w, s.h).rgba, table = try await away { matchTable(mine, [UInt8](px.rgba)) }
                 guard photo === p else { return }
                 addLook(Look(name: String("Like \((name as NSString).deletingPathExtension)".prefix(40)), group: "Mine", size: 33, table: table), 90)
                 return say("Matched. Strength on the right sets how much of it you keep.")

@@ -2,14 +2,16 @@
 // Every adjustment and filter is baked into one 3D table, so any mix of them costs the same to draw.
 
 export const NEUTRAL = {
-  brightness: 0, contrast: 0, highlights: 0, shadows: 0, warmth: 0, tint: 0, saturation: 0, vibrance: 0, hue: 0, sharpness: 0, blur: 0, bokeh: 0,
+  exposure: 0, brightness: 0, contrast: 0, highlights: 0, shadows: 0, warmth: 0, tint: 0, saturation: 0, vibrance: 0, hue: 0, dehaze: 0, texture: 0, sharpness: 0, grain: 0, blur: 0, bokeh: 0,
   curves: null, mixer: null,
   wash: 0, washColour: '#c2203a', look: null, lookAmount: 100, picture: null, pictureAmount: 100, blend: 'screen', place: 'cover',
   solid: 0, solidColour: '#f4f4f2',
 };
-const TONES = ['brightness', 'contrast', 'highlights', 'shadows', 'warmth', 'tint', 'saturation', 'vibrance', 'hue', 'curves', 'mixer', 'wash'];
+const TONES = ['exposure', 'brightness', 'contrast', 'highlights', 'shadows', 'warmth', 'tint', 'saturation', 'vibrance', 'hue', 'curves', 'mixer', 'wash'];
 export const changesColour = m => TONES.some(k => m[k]) || Boolean(m.look && m.lookAmount);
-export const hasLook = m => changesColour(m) || Boolean(m.sharpness || m.blur || m.bokeh || m.solid || (m.picture && m.pictureAmount));
+// Changes that need the pixels around a spot, or its place in the photo, so a table of colours cannot hold them.
+export const changesDetail = m => Boolean(m.sharpness || m.texture || m.dehaze || m.grain);
+export const hasLook = m => changesColour(m) || changesDetail(m) || Boolean( m.blur || m.bokeh || m.solid || (m.picture && m.pictureAmount));
 
 const clamp = v => (v < 0 ? 0 : v > 1 ? 1 : v);
 const mix = (a, b, t) => a + (b - a) * t;
@@ -67,9 +69,9 @@ function mixHues(c, mixer, turn) {
 export function adjust(rgb, m) {
   const w = m.warmth / 100, t = m.tint / 100;
   const gains = [1 + 0.6 * w + 0.12 * t, 1 - 0.2 * t, 1 - 0.6 * w + 0.12 * t], even = luma(gains);
-  const k = 2 ** (m.brightness / 40);
+  const k = 2 ** (m.brightness / 40), open = 2 ** (m.exposure / 50); // exposure is two stops each way
   // This curve keeps black and white in place, so skies do not clip when they brighten.
-  let c = rgb.map((v, i) => { const l = clamp(v ** 2.2 * gains[i] / even); return (l * k / (1 + l * (k - 1))) ** (1 / 2.2); });
+  let c = rgb.map((v, i) => { const l = clamp(v ** 2.2 * gains[i] / even * open); return (l * k / (1 + l * (k - 1))) ** (1 / 2.2); });
   const amount = m.contrast / 100;
   c = c.map(v => (amount > 0 ? mix(v, curve(v), amount) : mix(v, 0.5, -amount * 0.6)));
   const l = luma(c), lift = 1 + m.highlights / 100 * 0.45 * ramp(0.35, 1, l) + m.shadows / 100 * 0.9 * (1 - ramp(0, 0.55, l));
@@ -168,4 +170,40 @@ export function parseCube(text, name) {
   const table = new Float32Array(size ** 3 * 4);
   values.forEach((rgb, i) => { table.set(rgb.map(clamp), i * 4); table[i * 4 + 3] = 1; });
   return { name, group: 'Mine', table, size };
+}
+
+// The sliders of Light and colour, without curves, mixer and filters.
+export const LIGHT = ['exposure', 'brightness', 'contrast', 'highlights', 'shadows', 'dehaze', 'saturation', 'vibrance', 'hue', 'warmth', 'tint', 'texture', 'sharpness', 'grain', 'blur', 'bokeh', 'wash', 'washColour', 'solid', 'solidColour'];
+
+// Warmth and tint that turn this colour into a grey: both sides of the gains in `adjust`, solved for equal red, green and blue.
+export function neutralise(rgb) {
+  const [r, g, b] = rgb.map(v => Math.max(v, 0.004) ** 2.2), p = 0.12 * r + 0.2 * g, q = 0.12 * b + 0.2 * g, d = 0.6 * r * q + 0.6 * b * p;
+  const limit = v => Math.round(Math.min(100, Math.max(-100, v * 100)));
+  return { warmth: limit(((g - r) * q - (g - b) * p) / d), tint: limit((0.6 * r * (g - b) + 0.6 * b * (g - r)) / d) };
+}
+
+// A starting point for light and colour. `weight` says how much each pixel counts, from 0 to 1. Null when nothing counts.
+export function autoTone(rgba, weight) {
+  const bins = new Float64Array(256), n = rgba.length / 4;
+  let all = 0, colourful = 0;
+  for (let i = 0; i < n; i++) {
+    const w = weight ? weight(i) : 1;
+    if (!w || !rgba[i * 4 + 3]) continue;
+    const c = [rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]];
+    bins[Math.min(255, Math.floor(luma(c)))] += w; all += w; colourful += (Math.max(...c) - Math.min(...c)) / 255 * w;
+  }
+  if (all < 1) return null;
+  const at = share => { let sum = 0; for (let i = 0; i < 256; i++) { sum += bins[i]; if (sum >= all * share) return i / 255; } return 1; };
+  const [low, dark, middle, bright, high] = [0.01, 0.1, 0.5, 0.9, 0.99].map(at), within = (v, a, b) => Math.round(Math.min(b, Math.max(a, v)));
+  const odds = v => { const l = Math.min(0.98, Math.max(0.02, v)) ** 2.2; return l / (1 - l); };
+  colourful /= all;
+  return {
+    // Only part of the way to the middle, so a night photo stays a night photo.
+    brightness: within(40 * Math.log2(odds(0.46) / odds(middle)) * 0.45, -35, 45),
+    contrast: within((0.72 - (bright - dark)) * 60, 0, 30),
+    highlights: within((high - 0.93) * -500, -35, 0),
+    shadows: within((0.12 - dark) * 250, 0, 30),
+    dehaze: within((low - 0.12) * 160, 0, 40),
+    vibrance: colourful < 0.02 ? 0 : within((0.3 - colourful) * 100, 0, 25),
+  };
 }
